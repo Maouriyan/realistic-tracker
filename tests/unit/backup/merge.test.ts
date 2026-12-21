@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { merge } from "@/backup/merge";
+import { duplicateLabelIssues, merge } from "@/backup/merge";
 import { habitLogId, metricLogId, slotId } from "@/data/ids";
 import { emptySnapshot, type Row, type Snapshot } from "@/data/schema";
 
@@ -141,5 +141,47 @@ describe("merge", () => {
     );
     expect(summary.habits).toEqual({ added: 1, updated: 1, unchanged: 1 });
     expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 0 });
+  });
+
+  it("a current habit renamed in the backup is not claimed by a new habit that reuses its old label", () => {
+    // Device B renamed id1 "Water" to "Hydrate" and added a fresh "Water" (id2).
+    const { result } = merge(
+      snap({ habits: [habit("id1", "Water")] }),
+      snap({ habits: [habit("id1", "Hydrate", ""), habit("id2", "Water", "")] }),
+    );
+    expect(result.habits.map((h) => [h.id, h.label]).sort()).toEqual([["id1", "Hydrate"], ["id2", "Water"]]);
+  });
+
+  it("the same rename-then-recreate case for accounts, with transfers keeping two accounts", () => {
+    const base = { createdAt: OLD, updatedAt: "" };
+    const account = (id: string, name: string): Row<"accounts"> => ({ id, name, kind: "bank", balance: 0, sortOrder: 0, archived: false, ...base });
+    const { result } = merge(
+      snap({ accounts: [{ ...account("id1", "Bank"), updatedAt: OLD }] }),
+      snap({
+        accounts: [account("id1", "Savings"), account("id2", "Bank")],
+        transactions: [{
+          id: "t1", date: "2026-03-01", amount: 4, type: "transfer", reimbursable: false, moneyCategoryId: null,
+          accountId: "id1", toAccountId: "id2", note: "", importBatchId: null, importHash: null, ...base,
+        }],
+      }),
+    );
+    expect(result.accounts.map((a) => [a.id, a.name]).sort()).toEqual([["id1", "Savings"], ["id2", "Bank"]]);
+    expect(result.transactions[0]).toMatchObject({ accountId: "id1", toAccountId: "id2" });
+  });
+});
+
+describe("duplicateLabelIssues", () => {
+  it("names the table and label when a merge would give two of the same", () => {
+    const { result } = merge(
+      snap({ habits: [habit("id1", "Water"), habit("id2", "Hydrate")] }),
+      snap({ habits: [habit("id1", "Hydrate", "")] }),
+    );
+    expect(duplicateLabelIssues(result)).toEqual([
+      "Merging would give two habits called “Hydrate”. Rename one in the backup or here, then try again.",
+    ]);
+  });
+
+  it("finds nothing in a clean snapshot", () => {
+    expect(duplicateLabelIssues(snap({ habits: [habit("a", "A"), habit("b", "B")] }))).toEqual([]);
   });
 });

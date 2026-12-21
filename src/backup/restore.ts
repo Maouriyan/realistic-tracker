@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import type { StorageAdapter } from "@/data/adapter";
 import { TABLES, emptySnapshot, type Snapshot, type TableName } from "@/data/schema";
-import { merge, type MergeSummary } from "./merge";
+import { duplicateLabelIssues, merge, type MergeSummary } from "./merge";
 import { parseWorkbook, type ParseResult, type RestoreIssue } from "./parse";
 
 export type RestoreMode = "replace" | "merge";
@@ -50,14 +50,15 @@ export async function prepareRestore(a: StorageAdapter, file: File, mode: Restor
   const bytes = await readBytes(file);
   // Judged by content, not the file name: a renamed or extension-less download is still a backup.
   if (bytes.length < 2 || ZIP_MAGIC.some((b, i) => bytes[i] !== b)) return notABackup();
-  let parsed: ParseResult;
+  let wb: XLSX.WorkBook;
   try {
-    const wb = XLSX.read(bytes, { type: "array", cellDates: true });
-    if (!wb.SheetNames.includes("_meta") || !wb.SheetNames.includes("Preferences")) return notABackup();
-    parsed = parseWorkbook(wb);
+    wb = XLSX.read(bytes, { type: "array", cellDates: true });
   } catch {
     return notABackup();
   }
+  if (!wb.SheetNames.includes("_meta") || !wb.SheetNames.includes("Preferences")) return notABackup();
+  // A parser failure is a bug, not a bad file: let it throw so the caller logs it.
+  const parsed: ParseResult = parseWorkbook(wb);
   if (parsed.errors.length) return { ok: false, errors: parsed.errors };
 
   const incoming: Snapshot = {
@@ -67,6 +68,8 @@ export async function prepareRestore(a: StorageAdapter, file: File, mode: Restor
   };
   const current = mode === "merge" ? await a.snapshot() : emptySnapshot();
   const { result, summary } = merge(current, incoming);
+  const clashes = duplicateLabelIssues(mode === "merge" ? result : incoming);
+  if (clashes.length) return { ok: false, errors: clashes.map((message) => ({ sheet: "", row: 0, message })) };
   return {
     ok: true,
     summary,

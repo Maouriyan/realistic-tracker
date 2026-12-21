@@ -43,8 +43,11 @@ function remapIncoming(current: Snapshot, incoming: Snapshot): Snapshot {
 
   for (const table of SETUP_TABLES) {
     const have = new Set(current[table].map((r) => r.id));
+    // A current id the backup also carries is that same item, possibly renamed; it is never a label match
+    // for a different incoming row, or two incoming rows would end up sharing one id.
+    const incomingIds = new Set(incoming[table].map((r) => r.id));
     const byLabel = new Map<string, string>();
-    for (const r of current[table]) byLabel.set(labelOf(table, r), r.id);
+    for (const r of current[table]) if (!incomingIds.has(r.id)) byLabel.set(labelOf(table, r), r.id);
     const map = new Map<string, string>();
     ids.set(table, map);
     (out as Record<SetupTable, Stamped[]>)[table] = (incoming[table] as Stamped[]).map((r) => {
@@ -127,3 +130,27 @@ export function merge(current: Snapshot, incoming: Snapshot): { result: Snapshot
   return { result, summary };
 }
 
+
+const PLURALS: Record<SetupTable, string> = {
+  categories: "categories", habits: "habits", metrics: "numbers", moneyCategories: "money categories",
+  weeklyTaskGroups: "groups", accounts: "accounts",
+};
+
+/** One message per label that two rows of the same setup table share (trimmed, case-insensitive). */
+export function duplicateLabelIssues(snapshot: Snapshot): string[] {
+  const out: string[] = [];
+  for (const table of SETUP_TABLES) {
+    const seen = new Map<string, string>();
+    const reported = new Set<string>();
+    for (const row of snapshot[table]) {
+      const key = labelOf(table, row);
+      const shown = String((row as unknown as Record<string, unknown>)[LABEL_FIELD[table]]).trim();
+      if (seen.has(key) && !reported.has(key)) {
+        reported.add(key);
+        out.push(`Merging would give two ${PLURALS[table]} called “${seen.get(key)}”. Rename one in the backup or here, then try again.`);
+      }
+      if (!seen.has(key)) seen.set(key, shown);
+    }
+  }
+  return out;
+}

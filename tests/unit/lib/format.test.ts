@@ -61,3 +61,11 @@ describe("clockTime", () => {
     expect(makeFormatters(settings({ locale: "en-US", clock: "12h" })).clockTime(d)).toBe("2:07 PM");
   });
 });
+
+describe("dateTime", () => {
+  it("shows the date and time of day in the settings clock", () => {
+    const d = new Date(2026, 11, 22, 14, 7);
+    expect(makeFormatters(settings({ locale: "en-US", clock: "24h" })).dateTime(d)).toMatch(/^December 22, 2026.*14:07$/);
+    expect(makeFormatters(settings({ locale: "en-US", clock: "12h" })).dateTime(d)).toMatch(/^December 22, 2026.*2:07 PM$/);
+  });
+});

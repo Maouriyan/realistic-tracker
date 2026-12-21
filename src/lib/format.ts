@@ -23,6 +23,11 @@ export function makeFormatters(
     minute: "2-digit",
     hourCycle: clock === "12h" ? "h12" : "h23",
   });
+  const dateTimeFmt = new Intl.DateTimeFormat(locale, {
+    dateStyle: "long",
+    timeStyle: "short",
+    hourCycle: clock === "12h" ? "h12" : "h23",
+  });
   const numberFmts = new Map<number, Intl.NumberFormat>();
 
   return {
@@ -44,6 +49,7 @@ export function makeFormatters(
     monthYear: (s: DateStr) => monthYearFmt.format(parseDateStr(s)),
     time: (hour: number, half: number) => tidyTime(timeFmt.format(new Date(2000, 0, 1, hour, half ? 30 : 0))),
     /** Any moment's time of day, in the settings clock (e.g. "14:07" or "2:07 PM"). */
+    dateTime: (d: Date) => tidyTime(dateTimeFmt.format(d)),
     clockTime: (d: Date) => tidyTime(timeFmt.format(d)),
   };
 }

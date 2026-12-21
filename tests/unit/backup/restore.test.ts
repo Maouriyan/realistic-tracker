@@ -110,6 +110,27 @@ describe("prepareRestore", () => {
     expect((await target.list("moods")).map((m) => m.date).sort()).toEqual(["2026-12-01", "2026-12-02"]);
   });
 
+  it("a merge that would give two habits the same label is refused and writes nothing", async () => {
+    const target = await seeded();
+    const [first, second] = await target.list("habits");
+    // the backup renames the first habit to the second one's label; on its own it has no clash
+    const snap = await target.snapshot();
+    const file = fileOf(toBytes(exportWorkbook({
+      ...snap,
+      habits: [{ ...first, label: second.label }],
+      habitLogs: [],
+    })));
+    const replaceAll = vi.spyOn(target, "replaceAll");
+    const plan = await prepareRestore(target, file, "merge");
+    expect(plan.ok).toBe(false);
+    if (!plan.ok) {
+      expect(plan.errors[0].message).toBe(
+        `Merging would give two habits called “${second.label}”. Rename one in the backup or here, then try again.`,
+      );
+    }
+    expect(replaceAll).not.toHaveBeenCalled();
+  });
+
   it("resetEverything empties every table", async () => {
     const a = await seeded();
     await resetEverything(a);

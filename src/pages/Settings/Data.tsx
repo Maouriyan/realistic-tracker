@@ -8,7 +8,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useAdapter, useSettings } from "@/data/hooks";
+import { useAdapter, useFormatters, useSettings } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 
 const RESET_WORD = "RESET";
@@ -48,14 +48,12 @@ function ResetDialog({ open, onOpenChange, onReset }: { open: boolean; onOpenCha
 export function Data() {
   const adapter = useAdapter();
   const settings = useSettings();
+  const fmt = useFormatters();
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const last = settings?.lastBackupAt ? new Date(settings.lastBackupAt) : null;
-  const lastText = last
-    ? new Intl.DateTimeFormat(settings?.locale, { dateStyle: "long", timeStyle: "short", hourCycle: settings?.clock === "12h" ? "h12" : "h23" }).format(last)
-    : null;
+  const lastText = settings?.lastBackupAt ? fmt.dateTime(new Date(settings.lastBackupAt)) : null;
 
   const reset = async () => {
     const { resetEverything } = await import("@/backup/restore");
