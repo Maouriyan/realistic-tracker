@@ -70,7 +70,7 @@ describe("currentBalance", () => {
 });
 
 describe("loggedExpense", () => {
-  it("counts every expense, including reimbursable ones, and nothing else", () => {
+  it("counts every expense in full, including reimbursable and split ones (the money left the account), and nothing else", () => {
     expect(loggedExpense([{ type: "expense", amount: 10.1 }, { type: "expense", amount: 0.2 }, { type: "income", amount: 50 }, { type: "transfer", amount: 5 }])).toBe(10.3);
   });
 });

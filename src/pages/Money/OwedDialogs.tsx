@@ -180,14 +180,17 @@ export function EditReceivableDialog({ entry, onClose }: { entry: OwedEntry; onC
   const [dueDate, setDueDate] = useState(r.dueDate ?? "");
   const [amount, setAmount] = useState(() => num.toInput(r.amount));
   const [error, setError] = useState<string | null>(null);
-  const linked = r.transactionId !== null;
+  const fmt = useFormatters();
+  const { data: transactions } = useRows("transactions");
+  const expense = r.transactionId ? transactions.find((t) => t.id === r.transactionId) : undefined;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = linked ? r.amount : positive(amount, num);
+    const value = positive(amount, num);
     const problem =
       !who.trim() ? "Say who owes you"
       : typeof value === "string" ? value
+      : expense && value > expense.amount ? "What you'll get back can't be more than the expense"
       : dueDate && !isValidDateStr(dueDate) ? "Pick a valid due date"
       : null;
     setError(problem);
@@ -213,12 +216,13 @@ export function EditReceivableDialog({ entry, onClose }: { entry: OwedEntry; onC
       <Field id="edit-due" label="Due date (optional)">
         <Input id="edit-due" type="date" className="h-10" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
       </Field>
-      {linked ? (
-        <p className="self-end text-sm text-muted-foreground">The amount follows the expense — edit the expense to change it.</p>
-      ) : (
-        <Field id="edit-amount" label="Amount">
-          <Input id="edit-amount" className="h-10" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </Field>
+      <Field id="edit-amount" label={expense ? "Amount I'll get back" : "Amount"}>
+        <Input id="edit-amount" className="h-10" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </Field>
+      {expense && (
+        <p className="col-span-2 text-sm text-muted-foreground">
+          Up to the expense's {fmt.money(expense.amount)}. For a split bill, enter the others' share.
+        </p>
       )}
     </FormDialog>
   );

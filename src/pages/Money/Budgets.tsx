@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/common/EmptyState";
 import { Progress } from "@/components/ui/progress";
 import { useFormatters, useRows } from "@/data/hooks";
-import { budgetProgress, monthSpendByCategory, waitingToBePaidBack } from "@/domain/budget";
+import { budgetProgress, monthSpendByCategory, reimbursedByTx, waitingToBePaidBack } from "@/domain/budget";
 import { round2 } from "@/domain/money";
 import { monthRange } from "./month";
 
@@ -14,7 +14,7 @@ export function Budgets({ month }: { month: string }) {
   const { data: receivables } = useRows("receivables");
   const { data: payments } = useRows("receivablePayments");
 
-  const spend = monthSpendByCategory(txs, month);
+  const spend = monthSpendByCategory(txs, month, reimbursedByTx(receivables));
   const expenses = round2([...spend.values()].reduce((s, v) => s + v, 0));
   const income = round2(txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0));
   const waiting = waitingToBePaidBack(txs, receivables, payments);

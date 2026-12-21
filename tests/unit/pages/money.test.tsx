@@ -191,7 +191,7 @@ describe("Owed to me", () => {
     await lendMoney(a, { who: "Sam", amount: 300, reason: "rent", date: TODAY });
     await open(a);
     const owed = within(await region("Owed to me"));
-    expect(owed.getByText("Money people or work owe you. Mark an expense “I'll get this back”, or add money you lent.")).toBeInTheDocument();
+    expect(owed.getByText("Money people or work owe you. Mark an expense “I'll get this back” (all of it, or the others' share of a split bill), or add money you lent.")).toBeInTheDocument();
     expect(await owed.findByText("Total owed to you: $300.00")).toBeInTheDocument();
   });
 
@@ -315,16 +315,45 @@ describe("Owed to me", () => {
     await waitFor(async () => expect((await a.list("receivables")).length).toBe(1));
   });
 
-  it("a reimbursement's amount is not editable in the dialog", async () => {
+  it("a reimbursement's amount can be lowered to a share in the dialog, never above the expense", async () => {
     const a = await setup();
     const t = await addTransaction(a, draft({ amount: 80, note: "taxi" }));
-    await markReimbursable(a, t.id, { who: "Work" });
+    const r = await markReimbursable(a, t.id, { who: "Work" });
     const user = await open(a);
     const owed = within(await region("Owed to me"));
     await user.click(await owed.findByRole("button", { name: "Edit Work" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.queryByLabelText("Amount")).not.toBeInTheDocument();
-    expect(dialog.getByText(/edit the expense/i)).toBeInTheDocument();
+    expect(dialog.getByText("Up to the expense's $80.00. For a split bill, enter the others' share.")).toBeInTheDocument();
+    const box = dialog.getByLabelText("Amount I'll get back");
+    await user.clear(box);
+    await user.type(box, "90");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("What you'll get back can't be more than the expense");
+    await user.clear(box);
+    await user.type(box, "30");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(async () => expect((await a.get("receivables", r.id))!.amount).toBe(30));
+  });
+
+  it("a split bill: dinner 100, the flatmate owes 50, and the month counts 50 as spent", async () => {
+    const a = await setup();
+    const food = await createItem(a, "moneyCategories", { label: "Dinners", kind: "expense", color: "#fecaca", monthlyBudget: 200 });
+    const user = await open(a);
+    const tx = within(await region("Transactions"));
+    await user.click(await tx.findByRole("button", { name: "Add transaction" }));
+    await user.type(tx.getByLabelText("Amount"), "100");
+    await user.selectOptions(within(tx.getByRole("form", { name: "Add transaction" })).getByLabelText("Category"), food.id);
+    await user.click(tx.getByRole("switch", { name: "I'll get this back" }));
+    expect(tx.getByLabelText("Amount I'll get back")).toHaveAttribute("placeholder", "All of it");
+    await user.type(tx.getByLabelText("Amount I'll get back"), "50");
+    await user.type(tx.getByLabelText("Who pays you back?"), "Flatmate");
+    await user.click(tx.getByRole("button", { name: "Add" }));
+    await waitFor(async () => expect((await a.list("receivables")).map((r) => r.amount)).toEqual([50]));
+    expect((await a.list("transactions")).map((t) => t.amount)).toEqual([100]);
+    const month = within(await region("This month"));
+    expect(await month.findByText("Expenses: $50.00")).toBeInTheDocument();
+    expect(month.getByText(/\$50\.00 of \$200\.00/)).toBeInTheDocument();
+    expect(month.getByText("Waiting to be paid back: $50.00")).toBeInTheDocument();
   });
 });
 

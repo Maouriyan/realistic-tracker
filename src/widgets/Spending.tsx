@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/common/EmptyState";
 import { Progress } from "@/components/ui/progress";
 import { useFormatters, useRows, useSettings } from "@/data/hooks";
-import { budgetProgress, monthSpendByCategory, spentBetween } from "@/domain/budget";
+import { budgetProgress, monthSpendByCategory, reimbursedByTx, spentBetween } from "@/domain/budget";
 import { round2 } from "@/domain/money";
 import { addDays, toDateStr, weekStartOf } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
@@ -18,21 +18,23 @@ export function Spending() {
     range: { field: "date", from: weekFrom < monthFrom ? weekFrom : monthFrom, to: weekTo > monthTo ? weekTo : monthTo },
   });
   const { data: categories } = useRows("moneyCategories");
+  const { data: receivables } = useRows("receivables");
 
   if (!txs.some((t) => t.type === "expense")) {
     return <EmptyState>No spending logged yet. Add an expense on the Day or Money page.</EmptyState>;
   }
 
-  const spend = monthSpendByCategory(txs, month);
+  const back = reimbursedByTx(receivables);
+  const spend = monthSpendByCategory(txs, month, back);
   const budgets = budgetProgress(categories.filter((c) => c.kind === "expense" && !c.archived), spend);
   const budget = round2(budgets.reduce((s, r) => s + r.budget, 0));
   const budgetSpent = round2(budgets.reduce((s, r) => s + r.spent, 0));
   const over = budgetSpent > budget;
 
   const rows: [string, number][] = [
-    ["Today", spentBetween(txs, today, today)],
-    ["This week", spentBetween(txs, weekFrom, weekTo)],
-    ["This month", spentBetween(txs, monthFrom, monthTo)],
+    ["Today", spentBetween(txs, today, today, back)],
+    ["This week", spentBetween(txs, weekFrom, weekTo, back)],
+    ["This month", spentBetween(txs, monthFrom, monthTo, back)],
   ];
   return (
     <div className="space-y-3">

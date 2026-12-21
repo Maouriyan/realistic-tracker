@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { budgetProgress, monthSpendByCategory, spentBetween, waitingToBePaidBack } from "@/domain/budget";
+import {
+  budgetProgress, monthSpendByCategory, reimbursedByTx, spendingAmount, spentBetween, waitingToBePaidBack,
+} from "@/domain/budget";
 import type { Row } from "@/data/schema";
 
 const T = "2026-12-22T00:00:00.000Z";
 let n = 0;
+const NONE = new Map<string, number>();
 const tx = (over: Partial<Row<"transactions">>): Row<"transactions"> => ({
   id: `t${n++}`, date: "2026-12-10", amount: 10, type: "expense", reimbursable: false, moneyCategoryId: "food",
   accountId: null, toAccountId: null, note: "", importBatchId: null, importHash: null, createdAt: T, updatedAt: T, ...over,
@@ -13,20 +16,20 @@ describe("monthSpendByCategory", () => {
   it("sums expenses in the month by category", () => {
     const m = monthSpendByCategory(
       [tx({ amount: 10 }), tx({ amount: 5.5 }), tx({ date: "2026-11-30", amount: 99 }), tx({ moneyCategoryId: "fun", amount: 7 })],
-      "2026-12",
+      "2026-12", NONE,
     );
     expect(m.get("food")).toBe(15.5);
     expect(m.get("fun")).toBe(7);
   });
   it("transfers never count toward spend", () => {
-    const m = monthSpendByCategory([tx({ type: "transfer", accountId: "a", toAccountId: "b", moneyCategoryId: null }), tx({ type: "income" })], "2026-12");
+    const m = monthSpendByCategory([tx({ type: "transfer", accountId: "a", toAccountId: "b", moneyCategoryId: null }), tx({ type: "income" })], "2026-12", NONE);
     expect(m.size).toBe(0);
   });
   it("uncategorised expenses keyed null", () => {
-    expect(monthSpendByCategory([tx({ moneyCategoryId: null, amount: 4 })], "2026-12").get(null)).toBe(4);
+    expect(monthSpendByCategory([tx({ moneyCategoryId: null, amount: 4 })], "2026-12", NONE).get(null)).toBe(4);
   });
   it("reimbursable expense excluded from month spend", () => {
-    expect(monthSpendByCategory([tx({ reimbursable: true })], "2026-12").size).toBe(0);
+    expect(monthSpendByCategory([tx({ reimbursable: true })], "2026-12", NONE).size).toBe(0);
   });
 });
 
@@ -64,7 +67,35 @@ describe("spentBetween", () => {
       tx({ date: "2026-12-10", amount: 40, type: "income" }),
       tx({ date: "2026-12-10", amount: 40, type: "transfer", accountId: "a", toAccountId: "b" }),
     ];
-    expect(spentBetween(txs, "2026-12-07", "2026-12-13")).toBe(15.5);
-    expect(spentBetween(txs, "2026-12-14", "2026-12-14")).toBe(99);
+    expect(spentBetween(txs, "2026-12-07", "2026-12-13", NONE)).toBe(15.5);
+    expect(spentBetween(txs, "2026-12-14", "2026-12-14", NONE)).toBe(99);
+  });
+});
+
+describe("spendingAmount: only the part you won't get back is spending", () => {
+  const r = (transactionId: string, amount: number, archived = false): Row<"receivables"> => ({
+    id: `r-${transactionId}`, who: "Flatmate", kind: "reimbursement", reason: "", amount, date: "2026-12-10", dueDate: null,
+    fromAccountId: null, transactionId, settledAt: null, archived, createdAt: T, updatedAt: T,
+  });
+
+  it("dinner 100, flatmate owes 50: 50 is spending, in every total", () => {
+    const dinner = tx({ id: "dinner", amount: 100, reimbursable: true });
+    const plain = tx({ id: "plain", amount: 20 });
+    const back = reimbursedByTx([r("dinner", 50)]);
+    expect(spendingAmount(dinner, back)).toBe(50);
+    expect(spendingAmount(plain, back)).toBe(20);
+    expect(spentBetween([dinner, plain], "2026-12-01", "2026-12-31", back)).toBe(70);
+    expect(monthSpendByCategory([dinner, plain], "2026-12", back).get("food")).toBe(70);
+  });
+
+  it("a full reimbursement, settled or archived, is never spending; income and transfers never are", () => {
+    const work = tx({ id: "work", amount: 80, reimbursable: true });
+    expect(spendingAmount(work, reimbursedByTx([r("work", 80, true)]))).toBe(0);
+    expect(spendingAmount(tx({ type: "income", amount: 5 }), NONE)).toBe(0);
+    expect(spendingAmount(tx({ type: "transfer", amount: 5, accountId: "a", toAccountId: "b" }), NONE)).toBe(0);
+  });
+
+  it("an expense flagged reimbursable whose entry isn't loaded counts as nothing, as before", () => {
+    expect(spendingAmount(tx({ reimbursable: true, amount: 30 }), NONE)).toBe(0);
   });
 });

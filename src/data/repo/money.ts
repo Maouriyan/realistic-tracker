@@ -17,6 +17,8 @@ export class MoneyRuleError extends Error {
 const TX_TABLES: TableName[] = ["transactions", "accounts", "accountLogs", "receivables", "receivablePayments"];
 const RECEIVABLE_TABLES = TX_TABLES;
 const PAYMENTS_FIRST = "Remove the payments recorded against this first";
+const MORE_THAN_EXPENSE = "What you'll get back can't be more than the expense";
+const BELOW_GET_BACK = "The expense can't be less than what you'll get back — lower that amount first";
 
 const now = () => new Date().toISOString();
 const negate = (ds: BalanceDelta[]): BalanceDelta[] => ds.map((d) => ({ ...d, delta: -d.delta }));
@@ -114,22 +116,32 @@ export async function addTransaction(a: StorageAdapter, draft: TxDraft): Promise
   });
 }
 
-/** An expense and its "I'll get this back" entry, written all-or-nothing. */
+/** An expense and its "I'll get this back" entry, written all-or-nothing. `amount` is the part you'll get back (all of it when left out). */
 export async function addReimbursableExpense(
   a: StorageAdapter,
   draft: TxDraft,
-  input: { who: string; dueDate?: string | null },
+  input: { who: string; dueDate?: string | null; amount?: number },
 ): Promise<{ transaction: Row<"transactions">; receivable: Row<"receivables"> }> {
   return a.transaction(TX_TABLES, async (tx) => {
     const who = input.who.trim();
     if (!who) throw new MoneyRuleError("Say who will pay you back");
     const added = await addTransaction(tx, draft);
-    const receivable = await markReimbursable(tx, added.id, { who, dueDate: input.dueDate });
+    const receivable = await markReimbursable(tx, added.id, { who, dueDate: input.dueDate, amount: input.amount });
     return { transaction: (await tx.get("transactions", added.id))!, receivable };
   });
 }
 
-export async function updateTransaction(a: StorageAdapter, id: string, input: TxDraft): Promise<Row<"transactions">> {
+/**
+ * Edits a transaction, moving balances by the difference. For an expense being paid back,
+ * `getBack` sets the part you'll get back; without it, a full reimbursement follows the new amount
+ * and a partial one (a split bill) stays as it is, so the expense can't drop below it.
+ */
+export async function updateTransaction(
+  a: StorageAdapter,
+  id: string,
+  input: TxDraft,
+  getBack?: number,
+): Promise<Row<"transactions">> {
   const draft = { ...input, amount: round2(input.amount) };
   return a.transaction(TX_TABLES, async (tx) => {
     const old = await tx.get("transactions", id);
@@ -140,16 +152,23 @@ export async function updateTransaction(a: StorageAdapter, id: string, input: Tx
         throw new MoneyRuleError("This expense is marked as being paid back — remove that first to change its type");
       }
       const payments = await paymentsOf(tx, receivable.id);
-      const received = payments.reduce((s, p) => s + p.amount, 0);
-      if (draft.amount < received) {
+      const received = round2(payments.reduce((s, p) => s + p.amount, 0));
+      const full = receivable.amount >= old.amount;
+      const back = getBack !== undefined ? round2(getBack) : full ? draft.amount : receivable.amount;
+      if (getBack === undefined && full && draft.amount < received) {
         throw new MoneyRuleError(
           "This expense has already been partly paid back — the amount can't go below what you received",
         );
       }
-      const at = now();
-      const next = { ...receivable, amount: draft.amount, updatedAt: at };
-      next.settledAt = outstanding(next, payments) === 0 ? (receivable.settledAt ?? at) : null;
-      await tx.put("receivables", next);
+      if (!(back > 0)) throw new MoneyRuleError("Enter an amount above zero to get back");
+      if (back > draft.amount) throw new MoneyRuleError(getBack !== undefined ? MORE_THAN_EXPENSE : BELOW_GET_BACK);
+      if (back < received) throw new MoneyRuleError("What you'll get back can't be less than what you've already received");
+      if (back !== receivable.amount) {
+        const at = now();
+        const next = { ...receivable, amount: back, updatedAt: at };
+        next.settledAt = outstanding(next, payments) === 0 ? (receivable.settledAt ?? at) : null;
+        await tx.put("receivables", next);
+      }
     }
     const kinds = await kindsOf(tx);
     const row = { ...old, ...draft, reimbursable: receivable !== undefined, updatedAt: now() };
@@ -159,10 +178,17 @@ export async function updateTransaction(a: StorageAdapter, id: string, input: Tx
   });
 }
 
-export type ReimbursementChange = { on: true; who: string; dueDate?: string | null } | { on: false };
+/**
+ * What an edit does to "I'll get this back": turn it on (for `amount`, all of it when left out),
+ * turn it off, or, when it is already on, set how much you'll get back.
+ */
+export type ReimbursementChange =
+  | { on: true; who: string; dueDate?: string | null; amount?: number }
+  | { on: false }
+  | { getBack: number };
 
 /**
- * An edit plus, optionally, turning "I'll get this back" on or off — all-or-nothing, so a refusal
+ * An edit plus, optionally, a change to "I'll get this back" — all-or-nothing, so a refusal
  * (say, payments already recorded) leaves the transaction exactly as it was.
  */
 export async function editTransaction(
@@ -172,12 +198,13 @@ export async function editTransaction(
   reimbursement?: ReimbursementChange,
 ): Promise<Row<"transactions">> {
   return a.transaction(TX_TABLES, async (tx) => {
-    if (reimbursement && !reimbursement.on) await unmarkReimbursable(tx, id);
-    const row = await updateTransaction(tx, id, input);
-    if (reimbursement?.on) {
+    if (reimbursement && "on" in reimbursement && !reimbursement.on) await unmarkReimbursable(tx, id);
+    const getBack = reimbursement && "getBack" in reimbursement ? reimbursement.getBack : undefined;
+    const row = await updateTransaction(tx, id, input, getBack);
+    if (reimbursement && "on" in reimbursement && reimbursement.on) {
       const who = reimbursement.who.trim();
       if (!who) throw new MoneyRuleError("Say who will pay you back");
-      await markReimbursable(tx, id, { who, dueDate: reimbursement.dueDate });
+      await markReimbursable(tx, id, { who, dueDate: reimbursement.dueDate, amount: reimbursement.amount });
       return (await tx.get("transactions", id))!;
     }
     return row;
@@ -234,7 +261,7 @@ export async function lendMoney(
 }
 
 /** Edit who/reason/due date/amount. The amount can't drop below what was received, and a
- * reimbursement's amount follows its expense, so it is edited there. */
+ * reimbursement can't be for more than its expense. */
 export async function updateReceivable(
   a: StorageAdapter,
   id: string,
@@ -248,7 +275,8 @@ export async function updateReceivable(
     const amount = patch.amount === undefined ? r.amount : round2(patch.amount);
     if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
     if (amount !== r.amount && r.transactionId) {
-      throw new MoneyRuleError("This is linked to an expense — edit the expense to change the amount");
+      const expense = await tx.get("transactions", r.transactionId);
+      if (expense && amount > expense.amount) throw new MoneyRuleError(MORE_THAN_EXPENSE);
     }
     const payments = await paymentsOf(tx, id);
     const received = round2(payments.reduce((s, p) => s + p.amount, 0));
@@ -274,10 +302,11 @@ export async function updateReceivable(
   });
 }
 
+/** Marks an expense as being paid back, for `amount` (all of it when left out; a split bill is a share). */
 export async function markReimbursable(
   a: StorageAdapter,
   transactionId: string,
-  input: { who: string; dueDate?: string | null },
+  input: { who: string; dueDate?: string | null; amount?: number },
 ): Promise<Row<"receivables">> {
   return a.transaction(RECEIVABLE_TABLES, async (tx) => {
     const t = await tx.get("transactions", transactionId);
@@ -286,9 +315,12 @@ export async function markReimbursable(
     if (t.reimbursable || (await linkedReceivable(tx, transactionId))) {
       throw new MoneyRuleError("This expense is already marked as being paid back");
     }
+    const amount = input.amount === undefined ? t.amount : round2(input.amount);
+    if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero to get back");
+    if (amount > t.amount) throw new MoneyRuleError(MORE_THAN_EXPENSE);
     const at = now();
     const row: Row<"receivables"> = {
-      id: uuid(), who: input.who, kind: "reimbursement", reason: t.note ?? "", amount: t.amount, date: t.date,
+      id: uuid(), who: input.who, kind: "reimbursement", reason: t.note ?? "", amount, date: t.date,
       dueDate: input.dueDate ?? null, fromAccountId: null, transactionId, settledAt: null, archived: false,
       createdAt: at, updatedAt: at,
     };

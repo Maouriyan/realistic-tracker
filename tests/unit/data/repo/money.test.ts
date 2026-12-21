@@ -203,7 +203,7 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       expect(r).toMatchObject({ kind: "reimbursement", amount: 100, transactionId: t.id, date: "2026-12-10", reason: "taxi", dueDate: "2026-12-31" });
       const tx = (await a.get("transactions", t.id))!;
       expect(tx.reimbursable).toBe(true);
-      expect(monthSpendByCategory(await a.list("transactions"), "2026-12").size).toBe(0);
+      expect(monthSpendByCategory(await a.list("transactions"), "2026-12", new Map()).size).toBe(0);
       expect(await bal(bank)).toBe(900);
     });
     it("only expenses, and only once", async () => {
@@ -264,6 +264,50 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: null, note: "" });
       await updateTransaction(a, t.id, draft({ amount: 120 }));
       expect((await a.get("receivables", r.id))!.settledAt).toBeNull();
+    });
+  });
+
+  describe("split bills: getting part of an expense back", () => {
+    it("dinner 100, flatmate owes 50: the entry is 50 and only 50 is spending", async () => {
+      const { transaction, receivable } = await addReimbursableExpense(a, draft({ note: "dinner" }), { who: "Flatmate", amount: 50 });
+      expect(transaction).toMatchObject({ amount: 100, reimbursable: true });
+      expect(receivable).toMatchObject({ amount: 50, transactionId: transaction.id, kind: "reimbursement" });
+      expect(await bal(bank)).toBe(900);
+      const { reimbursedByTx } = await import("@/domain/budget");
+      const back = reimbursedByTx(await a.list("receivables"));
+      expect(monthSpendByCategory(await a.list("transactions"), "2026-12", back).get("food")).toBe(50);
+    });
+
+    it("the amount to get back must be above zero and at most the expense", async () => {
+      const t = await addTransaction(a, draft());
+      await expect(markReimbursable(a, t.id, { who: "X", amount: 0 })).rejects.toThrow("above zero");
+      await expect(markReimbursable(a, t.id, { who: "X", amount: 100.01 })).rejects.toThrow("can't be more than the expense");
+      expect((await markReimbursable(a, t.id, { who: "X", amount: 0.01 })).amount).toBe(0.01);
+    });
+
+    it("lowering the expense below what you'll get back is refused; a full one follows the expense", async () => {
+      const split = await addReimbursableExpense(a, draft(), { who: "Flatmate", amount: 60 });
+      await expect(updateTransaction(a, split.transaction.id, draft({ amount: 50 }))).rejects.toThrow(
+        "The expense can't be less than what you'll get back",
+      );
+      await updateTransaction(a, split.transaction.id, draft({ amount: 120 }));
+      expect((await a.get("receivables", split.receivable.id))!.amount).toBe(60); // a share stays the share
+      const full = await addReimbursableExpense(a, draft(), { who: "Work" });
+      await updateTransaction(a, full.transaction.id, draft({ amount: 70 }));
+      expect((await a.get("receivables", full.receivable.id))!.amount).toBe(70);
+    });
+
+    it("an edit can change the expense and what you'll get back together", async () => {
+      const split = await addReimbursableExpense(a, draft(), { who: "Flatmate", amount: 60 });
+      await editTransaction(a, split.transaction.id, draft({ amount: 40 }), { getBack: 20 });
+      expect((await a.get("transactions", split.transaction.id))!.amount).toBe(40);
+      expect((await a.get("receivables", split.receivable.id))!.amount).toBe(20);
+      await expect(editTransaction(a, split.transaction.id, draft({ amount: 40 }), { getBack: 41 })).rejects.toThrow(
+        "can't be more than the expense",
+      );
+      const t = await addTransaction(a, draft());
+      await editTransaction(a, t.id, draft(), { on: true, who: "Sam", amount: 25 });
+      expect((await a.list("receivables")).find((r) => r.transactionId === t.id)!.amount).toBe(25);
     });
   });
 
@@ -395,11 +439,13 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       await updateReceivable(a, r.id, { amount: 350 });
       expect(await bal(bank)).toBe(650);
     });
-    it("refuses an amount change on a reimbursement but allows the other fields", async () => {
+    it("a reimbursement's amount can be lowered to a share of the expense, never above it", async () => {
       const t = await addTransaction(a, draft());
       const r = await markReimbursable(a, t.id, { who: "Work" });
-      await expect(updateReceivable(a, r.id, { amount: 80 })).rejects.toThrow("edit the expense");
-      expect((await updateReceivable(a, r.id, { who: "Office", amount: 100 })).who).toBe("Office");
+      expect((await updateReceivable(a, r.id, { amount: 40 })).amount).toBe(40);
+      await expect(updateReceivable(a, r.id, { amount: 120 })).rejects.toThrow("can't be more than the expense");
+      expect((await updateReceivable(a, r.id, { who: "Office" })).who).toBe("Office");
+      expect(await bal(bank)).toBe(900); // a reimbursement never moves an account by itself
     });
     it("refuses an empty who", async () => {
       const r = await lend();

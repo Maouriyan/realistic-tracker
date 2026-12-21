@@ -143,7 +143,7 @@ export function OwedToMe({ today }: { today: DateStr }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Money people or work owe you. Mark an expense “I&apos;ll get this back”, or add money you lent.
+        Money people or work owe you. Mark an expense “I&apos;ll get this back” (all of it, or the others&apos; share of a split bill), or add money you lent.
       </p>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>

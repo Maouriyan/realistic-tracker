@@ -26,6 +26,8 @@ export function TxForm({
   const num = useNumberParser();
   const { data: allCategories } = useRows("moneyCategories");
   const { data: allAccounts } = useRows("accounts");
+  const { data: receivables } = useRows("receivables");
+  const linked = initial ? receivables.find((r) => r.transactionId === initial.id) : undefined;
   const [type, setType] = useState<TxType>(initial?.type ?? "expense");
   const [amount, setAmount] = useState(initial ? num.toInput(initial.amount) : "");
   const [categoryId, setCategoryId] = useState(initial?.moneyCategoryId ?? "");
@@ -36,6 +38,8 @@ export function TxForm({
   const [reimbursable, setReimbursable] = useState(initial?.reimbursable ?? false);
   const [who, setWho] = useState("");
   const [dueDate, setDueDate] = useState("");
+  // Blank means all of it; a split bill's share is shown as it is.
+  const [getBack, setGetBack] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const categories = allCategories
@@ -48,13 +52,19 @@ export function TxForm({
   const canReimburse = type === "expense";
   // Turning it on needs a name; once on, who/when is edited from Owed to me.
   const turningOn = canReimburse && reimbursable && !initial?.reimbursable;
+  const keepsOn = canReimburse && reimbursable && !!initial?.reimbursable;
+  const getBackText = getBack ?? (linked && initial && linked.amount < initial.amount ? num.toInput(linked.amount) : "");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const value = num.parse(amount);
+    const back = getBackText.trim() === "" ? value : num.parse(getBackText);
     const problem =
       value === undefined ? `Enter the amount as a number, like ${num.example}`
       : !value || value <= 0 ? "Enter an amount above zero"
+      : (turningOn || keepsOn) && back === undefined ? `Enter what you'll get back as a number, like ${num.example}`
+      : (turningOn || keepsOn) && !(back && back > 0) ? "Enter an amount above zero to get back"
+      : (turningOn || keepsOn) && back! > value ? "What you'll get back can't be more than the expense"
       : isTransfer && (!accountId || !toAccountId) ? "Pick the account the money leaves and the one it goes to"
       : isTransfer && accountId === toAccountId ? "A transfer needs two different accounts"
       : !isValidDateStr(dateValue) ? "Pick a valid date"
@@ -63,6 +73,7 @@ export function TxForm({
       : null;
     setError(problem);
     if (problem || !value) return;
+    const share = back ?? value;
 
     const draft: TxDraft = {
       date: dateValue, amount: value, type, reimbursable: false,
@@ -73,11 +84,12 @@ export function TxForm({
     const saved = await runWrite("the transaction", async () => {
       if (initial) {
         const change: ReimbursementChange | undefined = turningOn
-          ? { on: true, who, dueDate: dueDate || null }
+          ? { on: true, who, dueDate: dueDate || null, amount: share }
           : initial.reimbursable && !(canReimburse && reimbursable) ? { on: false }
+          : keepsOn ? { getBack: share }
           : undefined;
         await editTransaction(a, initial.id, draft, change);
-      } else if (canReimburse && reimbursable) await addReimbursableExpense(a, draft, { who, dueDate: dueDate || null });
+      } else if (canReimburse && reimbursable) await addReimbursableExpense(a, draft, { who, dueDate: dueDate || null, amount: share });
       else await addTransaction(a, draft);
       return true;
     });
@@ -144,6 +156,18 @@ export function TxForm({
             <Switch id="tx-reimbursable" checked={reimbursable} onCheckedChange={setReimbursable} />
             <Label htmlFor="tx-reimbursable">I'll get this back</Label>
           </div>
+          {(turningOn || keepsOn) && (
+            <div className="space-y-1">
+              <Label htmlFor="tx-get-back">Amount I'll get back</Label>
+              <Input
+                id="tx-get-back" type="text" inputMode="decimal" className="h-10" placeholder="All of it"
+                value={getBackText} onChange={(e) => setGetBack(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Leave it blank to get it all back. For a split bill, enter the others' share: only your part counts as spending.
+              </p>
+            </div>
+          )}
           {turningOn && (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

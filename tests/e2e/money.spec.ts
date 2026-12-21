@@ -90,5 +90,5 @@ test("sections appear in order with Owed to me right after the summary", async (
   for (const n of names) ys.push((await page.getByRole("region", { name: n }).boundingBox())!.y);
   expect([...ys].sort((x, y) => x - y)).toEqual(ys);
   await expect(page.getByRole("group", { name: "Net worth" })).toContainText("$0.00");
-  await expect(page.getByText("Money people or work owe you. Mark an expense “I'll get this back”, or add money you lent.")).toBeVisible();
+  await expect(page.getByText("Money people or work owe you. Mark an expense “I'll get this back” (all of it, or the others' share of a split bill), or add money you lent.")).toBeVisible();
 });

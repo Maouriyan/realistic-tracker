@@ -152,4 +152,20 @@ describe("backup export → parse", () => {
     const rules = [...snapshot.importRules].sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1)).map((r) => r.match);
     expect(rules).toEqual(["standup", "BIGBASKET"]);
   });
+
+  it("a split bill keeps both amounts and its link: 100 spent, 50 to get back, 50 counted as spending", async () => {
+    const b = createMemoryAdapter();
+    const bank = await createAccount(b, { name: "Bank", kind: "bank", balance: 500 });
+    const { transaction, receivable } = await addReimbursableExpense(
+      b,
+      { date: "2026-12-20", amount: 100, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: bank.id, toAccountId: null, note: "dinner", importBatchId: null, importHash: null },
+      { who: "Flatmate", amount: 50 },
+    );
+    const { snapshot, errors } = throughFile(await b.snapshot());
+    expect(errors).toEqual([]);
+    expect(snapshot.transactions).toEqual([expect.objectContaining({ id: transaction.id, amount: 100, reimbursable: true })]);
+    expect(snapshot.receivables).toEqual([expect.objectContaining({ id: receivable.id, amount: 50, transactionId: transaction.id })]);
+    const { reimbursedByTx, spentBetween } = await import("@/domain/budget");
+    expect(spentBetween(snapshot.transactions, "2026-12-01", "2026-12-31", reimbursedByTx(snapshot.receivables))).toBe(50);
+  });
 });

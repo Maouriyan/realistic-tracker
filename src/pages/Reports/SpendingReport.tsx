@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
-import { monthSpendByCategory, spentBetween, waitingToBePaidBack } from "@/domain/budget";
+import { monthSpendByCategory, reimbursedByTx, spentBetween, waitingToBePaidBack } from "@/domain/budget";
 import { toDateStr } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
 import { CHIP_TEXT, GRID_STROKE, LINE_COLOR, TICK, shiftMonth } from "./helpers";
@@ -22,7 +22,8 @@ export function SpendingReport() {
   });
   const { data: categories } = useRows("moneyCategories");
 
-  const byCategory = [...monthSpendByCategory(txs, month)]
+  const back = reimbursedByTx(receivables);
+  const byCategory = [...monthSpendByCategory(txs, month, back)]
     .map(([id, amount]) => {
       const c = categories.find((x) => x.id === id);
       return { id: id ?? "none", label: c?.label ?? "Uncategorised", color: c?.color ?? "#d1d5db", amount };
@@ -31,7 +32,7 @@ export function SpendingReport() {
   const byMonth = Array.from({ length: 12 }, (_, i) => {
     const m = shiftMonth(month, i - 11);
     const { from, to } = monthRange(m);
-    return { month: m, amount: spentBetween(txs, from, to) };
+    return { month: m, amount: spentBetween(txs, from, to, back) };
   });
   const waiting = waitingToBePaidBack(txs.filter((t) => t.reimbursable), receivables, payments);
 
@@ -42,7 +43,7 @@ export function SpendingReport() {
         <p className="text-xs text-muted-foreground">Waiting to be paid back</p>
         <p className="text-lg font-semibold tabular-nums">{fmt.money(waiting)}</p>
         <p className="text-xs text-muted-foreground">
-          Reimbursable expenses in the 12 months to {fmt.monthYear(`${month}-01`)} that are not yet repaid. They are never counted as spending.
+          What you're owed back for expenses in the 12 months to {fmt.monthYear(`${month}-01`)}, not yet repaid. The part you get back is never counted as spending; for a split bill only your share is.
         </p>
       </div>
       <Panel title="Spending by category">

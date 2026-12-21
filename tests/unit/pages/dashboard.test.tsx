@@ -259,6 +259,18 @@ describe("widgets", () => {
     expect(spend.queryByText("$400.00")).not.toBeInTheDocument();
   });
 
+  it("Spending counts only your share of a split bill", async () => {
+    const a = await setup();
+    await addReimbursableExpense(a, {
+      date: TODAY, amount: 100, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: null,
+      toAccountId: null, note: "dinner", importBatchId: null, importHash: null,
+    }, { who: "Flatmate", amount: 60 });
+    await open(a);
+    const spend = await widget("Spending");
+    expect(await spend.findByText("Today")).toBeInTheDocument();
+    await waitFor(() => expect(spend.getAllByText("$40.00")).toHaveLength(3)); // today, this week, this month
+  });
+
   it("Habit streaks lists streaks and last night's sleep", async () => {
     const a = await setup();
     const sleepCat = (await a.list("categories")).find((c) => c.countsAsSleep)!;
