@@ -10,6 +10,7 @@ export function makeFormatters(
   const shortFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const longFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" });
   const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "long" });
+  const weekdayShortFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
   const monthYearFmt = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" });
   const timeFmt = new Intl.DateTimeFormat(locale, {
     hour: clock === "12h" ? "numeric" : "2-digit",
@@ -31,6 +32,7 @@ export function makeFormatters(
     date: (s: DateStr, style: "short" | "long") =>
       (style === "short" ? shortFmt : longFmt).format(parseDateStr(s)),
     weekday: (s: DateStr) => weekdayFmt.format(parseDateStr(s)),
+    weekdayShort: (s: DateStr) => weekdayShortFmt.format(parseDateStr(s)),
     monthYear: (s: DateStr) => monthYearFmt.format(parseDateStr(s)),
     time(hour: number, half: number) {
       const out = timeFmt.format(new Date(2000, 0, 1, hour, half ? 30 : 0));
