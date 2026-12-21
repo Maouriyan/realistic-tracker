@@ -14,12 +14,11 @@ import { applyCalendarImport } from "@/data/repo/setup";
 import type { Row } from "@/data/schema";
 import { addDays, toDateStr } from "@/lib/dates";
 import type { CalEvent } from "@/imports/ics";
-import { planCalendarImport } from "@/imports/ics";
+import { planCalendarImport, titleKey } from "@/imports/ics";
 
 type Step = "pick" | "preview";
 type Read = { events: CalEvent[]; existing: Row<"timeSlots">[] };
 
-const titleKey = (title: string) => title.trim().toLowerCase();
 const defaultRange = () => {
   const today = toDateStr(new Date());
   return { from: addDays(today, -30), to: today };
@@ -108,7 +107,7 @@ export function CalendarImportDialog({ open, onOpenChange }: { open: boolean; on
       groups.set(titleKey(e.title), g);
     }
     const manual: Record<string, string> = {};
-    for (const [key, g] of groups) if (picks[key]) for (const e of g.events) manual[e.uid] = picks[key];
+    for (const key of groups.keys()) if (picks[key]) manual[key] = picks[key];
     return { unmatchedGroups: [...groups.entries()], plan: planCalendarImport(read.events, { ...opts, manual }) };
   }, [read, usableRules, overwrite, includeAllDay, picks]);
 

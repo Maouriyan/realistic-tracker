@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { slotId } from "@/data/ids";
 import type { Row } from "@/data/schema";
-import { parseIcs, planCalendarImport, type CalEvent } from "@/imports/ics";
+import { parseIcs, planCalendarImport, titleKey, type CalEvent } from "@/imports/ics";
 
 const fixture = (name: string) =>
   readFileSync(path.resolve(import.meta.dirname, "../../fixtures/ics", name), "utf8");
@@ -75,10 +75,10 @@ describe.each(["UTC", "America/Los_Angeles"])("calendar import with TZ=%s", (zon
     expect(xmas.start).toEqual(new Date(2026, 11, 25));
     expect(xmas.end).toEqual(new Date(2026, 11, 26));
 
-    const skipped = planCalendarImport([xmas], { ...base, manual: { [xmas.uid]: "home" } });
+    const skipped = planCalendarImport([xmas], { ...base, manual: { christmas: "home" } });
     expect(skipped).toEqual({ slots: [], unmatched: [], skippedFilled: 0 });
 
-    const included = planCalendarImport([xmas], { ...base, includeAllDay: true, manual: { [xmas.uid]: "home" } });
+    const included = planCalendarImport([xmas], { ...base, includeAllDay: true, manual: { christmas: "home" } });
     expect(included.slots).toHaveLength(48);
     expect(new Set(included.slots.map((s) => s.date))).toEqual(new Set(["2026-12-25"]));
   });
@@ -91,23 +91,23 @@ describe.each(["UTC", "America/Los_Angeles"])("calendar import with TZ=%s", (zon
 
   it("23:30–00:30 event fills 23:30 on day 1 and 00:00 on day 2", () => {
     const e = ev("u1", "Night shift", new Date(2026, 11, 10, 23, 30), new Date(2026, 11, 11, 0, 30));
-    const { slots } = planCalendarImport([e], { ...base, manual: { u1: "work" } });
+    const { slots } = planCalendarImport([e], { ...base, manual: { "night shift": "work" } });
     expect(halvesOf(slots)).toEqual(["2026-12-10 23:1", "2026-12-11 0:0"]);
   });
 
   it("10-minute event covers no half; 20-minute event covers one", () => {
     const short = ev("s", "Quick call", new Date(2026, 11, 10, 9, 0), new Date(2026, 11, 10, 9, 10));
     const long = ev("l", "Call", new Date(2026, 11, 10, 9, 0), new Date(2026, 11, 10, 9, 20));
-    expect(planCalendarImport([short], { ...base, manual: { s: "work" } }).slots).toEqual([]);
-    expect(halvesOf(planCalendarImport([long], { ...base, manual: { l: "work" } }).slots)).toEqual(["2026-12-10 9:0"]);
+    expect(planCalendarImport([short], { ...base, manual: { "quick call": "work" } }).slots).toEqual([]);
+    expect(halvesOf(planCalendarImport([long], { ...base, manual: { call: "work" } }).slots)).toEqual(["2026-12-10 9:0"]);
     // 15 minutes is the threshold, from either side of the half-hour.
     const late = ev("x", "Late start", new Date(2026, 11, 10, 9, 15), new Date(2026, 11, 10, 9, 45));
-    expect(halvesOf(planCalendarImport([late], { ...base, manual: { x: "work" } }).slots)).toEqual(["2026-12-10 9:0", "2026-12-10 9:1"]);
+    expect(halvesOf(planCalendarImport([late], { ...base, manual: { "late start": "work" } }).slots)).toEqual(["2026-12-10 9:0", "2026-12-10 9:1"]);
   });
 
   it("existing filled half skipped unless overwrite", () => {
     const e = ev("u", "Study", new Date(2026, 11, 10, 9, 0), new Date(2026, 11, 10, 10, 0));
-    const opts = { ...base, manual: { u: "study" }, existing: [slot("2026-12-10", 9, 0, "sleep")] };
+    const opts = { ...base, manual: { study: "study" }, existing: [slot("2026-12-10", 9, 0, "sleep")] };
 
     const kept = planCalendarImport([e], opts);
     expect(halvesOf(kept.slots)).toEqual(["2026-12-10 9:1"]);
@@ -125,9 +125,18 @@ describe.each(["UTC", "America/Los_Angeles"])("calendar import with TZ=%s", (zon
     const a = ev("a", "Team sync", new Date(2026, 11, 10, 9, 0), new Date(2026, 11, 10, 9, 30));
     const b = ev("b", "Dentist", new Date(2026, 11, 10, 11, 0), new Date(2026, 11, 10, 11, 30));
     const c = ev("c", "Dentist", new Date(2026, 11, 11, 11, 0), new Date(2026, 11, 11, 11, 30));
-    const plan = planCalendarImport([a, b, c], { ...base, rules: [rule("r", "sync", "work")], manual: { c: "health" } });
-    expect(plan.slots.map((s) => s.categoryId).sort()).toEqual(["health", "work"]);
-    expect(plan.unmatched.map((e) => e.uid)).toEqual(["b"]);
+    const plan = planCalendarImport([a, b, c], { ...base, rules: [rule("r", "sync", "work")], manual: { dentist: "health" } });
+    expect(plan.slots.map((s) => s.categoryId).sort()).toEqual(["health", "health", "work"]);
+    expect(plan.unmatched).toEqual([]);
+  });
+
+  it("picks are per title: two titles sharing a uid resolve independently, ignoring case and padding", () => {
+    const a = ev("series", "Team sync", new Date(2026, 11, 10, 9, 0), new Date(2026, 11, 10, 9, 30));
+    const b = ev("series", "Team sync (moved)", new Date(2026, 11, 11, 11, 0), new Date(2026, 11, 11, 11, 30));
+    const c = ev("series", "  TEAM SYNC ", new Date(2026, 11, 12, 9, 0), new Date(2026, 11, 12, 9, 30));
+    const plan = planCalendarImport([a, b, c], { ...base, manual: { [titleKey("Team sync")]: "work" } });
+    expect(halvesOf(plan.slots)).toEqual(["2026-12-10 9:0", "2026-12-12 9:0"]);
+    expect(plan.unmatched.map((e) => e.title)).toEqual(["Team sync (moved)"]);
   });
 
   it("an infinite RRULE stops at the end of the range", async () => {

@@ -139,12 +139,18 @@ export async function parseIcs(text: string, range: { from: DateStr; to: DateStr
   return out.sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
+/**
+ * Key for per-title picks: trimmed, case-insensitive. Not the uid, because every occurrence of a
+ * series (and its RECURRENCE-ID overrides) shares one uid but can carry its own title.
+ */
+export const titleKey = (title: string): string => title.trim().toLowerCase();
+
 export type CalendarImportOptions = {
   rules: Row<"importRules">[];
   existing: Row<"timeSlots">[];
   overwrite: boolean;
   includeAllDay: boolean;
-  /** Category chosen by hand, per event uid. Wins over rules. */
+  /** Category chosen by hand, keyed by `titleKey(title)`. Wins over rules. */
   manual: Record<string, string>;
 };
 
@@ -184,7 +190,7 @@ export function planCalendarImport(events: CalEvent[], opts: CalendarImportOptio
 
   for (const e of events) {
     if (e.allDay && !opts.includeAllDay) continue;
-    const categoryId = opts.manual[e.uid] ?? matchRule(e.title, opts.rules, "calendar");
+    const categoryId = opts.manual[titleKey(e.title)] ?? matchRule(e.title, opts.rules, "calendar");
     if (!categoryId) {
       unmatched.push(e);
       continue;

@@ -56,6 +56,22 @@ describe("Calendar import dialog", () => {
     expect(rules.map((r) => r.match).sort()).toEqual(["Team sync", "gym"]);
   });
 
+  it("a pick for 'Team sync' does not file the moved occurrence of the same series", async () => {
+    const { adapter, user, dialog } = await openDialog();
+    const [first] = await adapter.list("categories");
+    await user.upload(within(dialog).getByLabelText("Calendar file"), ics("google.ics"));
+    await within(dialog).findByText(/Found 4 events between/);
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.selectOptions(within(dialog).getByLabelText("Category for Team sync"), first.id);
+    expect(within(dialog).getByLabelText("Category for Team sync (moved)")).toHaveValue("");
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const dates = (await adapter.list("timeSlots")).map((s) => `${s.date}`);
+    // Three Team sync occurrences minus the moved one on 21 Dec: two days, in any zone the test runs in.
+    expect(new Set(dates).size).toBeLessThanOrEqual(2);
+    expect(dates.length).toBe(4); // two occurrences x two half-hours (09:00–10:00 UTC)
+  });
+
   it("tells the user what to do when the range holds no events", async () => {
     const { user, dialog } = await openDialog();
     fireEvent.change(within(dialog).getByLabelText("From"), { target: { value: "2025-01-01" } });
