@@ -12,8 +12,10 @@ import {
 } from "./adapter";
 import { TABLES, emptySnapshot, type Row, type Snapshot, type TableName } from "./schema";
 
-/** Secondary indexes per table; every table's primary key is `id`. */
-const INDEXES: Partial<Record<TableName, string[]>> = {
+type IndexMap = Partial<Record<TableName, string[]>>;
+
+/** Version 1's indexes, frozen: databases created by it must upgrade, so never edit this. */
+const INDEXES_V1: IndexMap = {
   timeSlots: ["date"],
   habitLogs: ["date"],
   moods: ["date"],
@@ -29,8 +31,11 @@ const INDEXES: Partial<Record<TableName, string[]>> = {
   accountLogs: ["accountId"],
 };
 
-const stores = () =>
-  Object.fromEntries(TABLES.map((t) => [t, ["id", ...(INDEXES[t] ?? [])].join(",")]));
+/** Version 2 adds an `at` index so Reports can read account history by date range. */
+const INDEXES: IndexMap = { ...INDEXES_V1, accountLogs: ["accountId", "at"] };
+
+const stores = (indexes: IndexMap) =>
+  Object.fromEntries(TABLES.map((t) => [t, ["id", ...(indexes[t] ?? [])].join(",")]));
 
 const UNAVAILABLE =
   "This browser is not allowing local storage (IndexedDB) for this page, so Realistic Tracker can't save your data here.";
@@ -112,7 +117,8 @@ export function createDexieAdapter(
   options: AdapterOptions = {},
 ): StorageAdapter {
   const db = new Dexie(dbName);
-  db.version(1).stores(stores());
+  db.version(1).stores(stores(INDEXES_V1));
+  db.version(2).stores(stores(INDEXES)); // adds an index only; existing rows are kept as they are
   const timeoutMs = options.transactionTimeoutMs ?? DEFAULT_TRANSACTION_TIMEOUT_MS;
   const listeners = new Set<(changed: TableName[]) => void>();
   let opening: Promise<void> | null = null;

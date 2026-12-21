@@ -180,3 +180,61 @@ describe("dexie adapter availability", () => {
     expect(await createDexieAdapter(uniqueName()).requestPersistence()).toBe(true);
   });
 });
+
+/** Dexie does not export its Table class, so take its prototype from a table instance. */
+function tableProto() {
+  const probe = new Dexie(uniqueName());
+  probe.version(1).stores({ t: "id" });
+  // Each database derives its own Table class; the shared base is the one that owns toArray.
+  let proto = Object.getPrototypeOf(probe.table("t")) as object;
+  while (!Object.prototype.hasOwnProperty.call(proto, "toArray")) proto = Object.getPrototypeOf(proto) as object;
+  return proto as { toArray: () => Promise<unknown[]> };
+}
+
+describe("dexie adapter indexes", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const log = (id: string, at: string): Row<"accountLogs"> => ({
+    id, accountId: "a1", at, action: "reconciled", balance: 1, previousBalance: 0, createdAt: TS, updatedAt: TS,
+  });
+
+  it("a range on accountLogs.at reads through the index, not the whole table", async () => {
+    const a = createDexieAdapter(uniqueName());
+    await a.putMany("accountLogs", [
+      log("old", "2026-01-05T10:00:00.000Z"),
+      log("in1", "2026-02-05T10:00:00.000Z"),
+      log("in2", "2026-02-20T10:00:00.000Z"),
+      log("new", "2026-04-05T10:00:00.000Z"),
+    ]);
+    const full = vi.spyOn(tableProto(), "toArray");
+    const rows = await a.list("accountLogs", {
+      range: { field: "at", from: "2026-02-01T00:00:00.000Z", to: "2026-02-28T23:59:59.999Z" },
+    });
+    expect(ids(rows)).toEqual(["in1", "in2"]);
+    expect(full).not.toHaveBeenCalled();
+    // A field with no index still works, by falling back to a full read.
+    await a.list("accountLogs", { range: { field: "createdAt", from: TS, to: TS } });
+    expect(full).toHaveBeenCalledTimes(1);
+  });
+
+  it("upgrades a version 1 database, keeping its data and gaining the at index", async () => {
+    const name = uniqueName();
+    const tables = Object.fromEntries(
+      ["categories", "accountLogs"].map((t) => [t, t === "accountLogs" ? "id,accountId" : "id"]),
+    );
+    const old = new Dexie(name);
+    old.version(1).stores(tables);
+    await old.table("categories").put(category("c1"));
+    await old.table("accountLogs").put(log("l1", "2026-02-05T10:00:00.000Z"));
+    old.close();
+
+    const a = createDexieAdapter(name);
+    expect(ids(await a.list("categories"))).toEqual(["c1"]);
+    const full = vi.spyOn(tableProto(), "toArray");
+    const rows = await a.list("accountLogs", {
+      range: { field: "at", from: "2026-02-01T00:00:00.000Z", to: "2026-02-28T23:59:59.999Z" },
+    });
+    expect(ids(rows)).toEqual(["l1"]);
+    expect(full).not.toHaveBeenCalled();
+  });
+});
