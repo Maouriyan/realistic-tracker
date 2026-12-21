@@ -9,7 +9,6 @@ import {
   emptySnapshot, type Row, type Snapshot, type TableName,
 } from "@/data/schema";
 import { isValidDateStr, parseDateStr } from "@/lib/dates";
-import { parseDecimal } from "@/lib/parse";
 import { LABEL_JOINER, SCHEMA_VERSION, SETUP_TYPES, habitHeaders, metricHeader, metricHeaders } from "./layout";
 
 /** `row` is the 1-based Excel row number. */
@@ -35,7 +34,7 @@ export type ParseResult = {
  * problem are left out of the snapshot and listed in `errors`; nothing throws for bad data.
  */
 export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
-  const ctx: Ctx = { issues: [], dayFirst: true };
+  const ctx: Ctx = { issues: [], dayFirst: true, number: numberFormat("en-US") };
   const snap = emptySnapshot();
   const created: ParseResult["created"] = [];
   const read = (name: string) => readSheet(wb, name, ctx);
@@ -43,13 +42,16 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
   // ---- _meta and Preferences first: exportedAt and the locale shape everything else ----
   const meta = new Map(read("_meta").rows.map((r) => [r.text("Key"), r] as const));
   const metaText = (key: string) => meta.get(key)?.text("Value") ?? "";
-  const exportedAt = metaText("exportedAt") || new Date().toISOString();
+  // An unreadable exportedAt is reported on _meta; createdAt then falls back to the parse time.
+  const exportedAt = meta.get("exportedAt")?.moment("Value", "exportedAt") || new Date().toISOString();
 
   const prefRows = read("Preferences").rows;
   const pref = new Map(prefRows.map((r) => [r.text("Key"), r] as const));
   const prefText = (key: string) => pref.get(key)?.text("Value") ?? "";
   const defaults = guessDefaults(prefText("locale") || "en-US");
   ctx.dayFirst = (prefText("locale") || "").toLowerCase() !== "en-us";
+  ctx.number = numberFormat(prefText("locale") || "en-US");
+  const prefMoment = (key: string) => pref.get(key)?.moment("Value", key) ?? "";
 
   // ---- bookkeeping shared by every sheet ----
   const seen = new Map<TableName, Set<string>>();
@@ -302,7 +304,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
   // ---- Account history ----
   for (const rec of read("Account history").rows) {
     const at = rec.moment("When");
-    if (!at) rec.problem("When", "When is required");
+    if (!at && !rec.bad) rec.problem("When", "When is required");
     const action = rec.pick("Action", ACCOUNT_LOG_ACTIONS);
     const balance = rec.num("Balance");
     if (balance === null && !rec.bad) rec.problem("Balance", "Balance is required");
@@ -315,9 +317,14 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     });
   }
 
-  // ---- Tasks: rows sharing a block id (or date + title + start + end) form one block ----
+  // ---- Tasks: a row belongs to the block with its Block id; a row without one joins the block of the
+  // same date, title, start and end (so a task typed into an exported block lands in it), else makes one ----
   type BlockDraft = { id: string; date: string; title: string; start: string; end: string; order: number | null; rec: Rec; tasks: { rec: Rec; text: string; done: boolean; order: number | null; id: string }[] };
-  const blocks = new Map<string, BlockDraft>();
+  const blocks: BlockDraft[] = [];
+  const blockById = new Map<string, BlockDraft>();
+  const blockBySig = new Map<string, BlockDraft>();
+  const sigOf = (b: Pick<BlockDraft, "date" | "title" | "start" | "end">) => `${b.date}|${norm(b.title)}|${b.start}|${b.end}`;
+  const taskRows: { rec: Rec; fields: Pick<BlockDraft, "date" | "title" | "start" | "end">; blockId: string }[] = [];
   for (const rec of read("Tasks").rows) {
     const date = rec.date("Date", true);
     const title = rec.text("Block");
@@ -326,17 +333,22 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     const end = rec.time("End");
     const blockId = rec.text("Block id");
     if (rec.bad || !date || !start || !end) continue;
-    const key = blockId ? `id:${blockId}` : `${date}|${norm(title)}|${start}|${end}`;
-    let block = blocks.get(key);
+    taskRows.push({ rec, fields: { date, title, start, end }, blockId });
+  }
+  // rows with a Block id first, so the rows without one can find their block wherever it sits in the sheet
+  for (const { rec, fields, blockId } of [...taskRows.filter((r) => r.blockId), ...taskRows.filter((r) => !r.blockId)]) {
+    let block = blockId ? blockById.get(blockId) : blockBySig.get(sigOf(fields));
     if (!block) {
-      block = { id: blockId || uuid(), date, title, start, end, order: rec.num("Block order"), rec, tasks: [] };
-      blocks.set(key, block);
+      block = { ...fields, id: blockId || uuid(), order: rec.num("Block order"), rec, tasks: [] };
+      blocks.push(block);
+      if (blockId) blockById.set(blockId, block);
+      if (!blockBySig.has(sigOf(block))) blockBySig.set(sigOf(block), block);
     }
     const text = rec.raw("Task");
     if (text.trim()) block.tasks.push({ rec, text, done: rec.bool("Done"), order: rec.num("Order"), id: rec.text("id") || uuid() });
   }
   const byDate = new Map<string, BlockDraft[]>();
-  for (const b of blocks.values()) byDate.set(b.date, [...(byDate.get(b.date) ?? []), b]);
+  for (const b of blocks) byDate.set(b.date, [...(byDate.get(b.date) ?? []), b]);
   for (const day of byDate.values()) {
     const blockRows = ordered(day.map((b) => ({ rec: b.rec, order: b.order, make: (sortOrder: number) => ({ b, sortOrder }) })));
     for (const { row: { b, sortOrder } } of blockRows) {
@@ -404,8 +416,8 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     const num = (key: string) => pref.get(key)?.num("Value") ?? null;
     add("settings", pref.get("locale") ?? prefRows[0], {
       id: "settings",
-      createdAt: prefText("createdAt") || exportedAt,
-      updatedAt: prefText("updatedAt"),
+      createdAt: prefMoment("createdAt") || exportedAt,
+      updatedAt: prefMoment("updatedAt"),
       appName: prefText("appName") || "Realistic Tracker",
       currency: prefText("currency") || defaults.currency,
       locale: prefText("locale") || defaults.locale,
@@ -414,11 +426,11 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
       clock: (prefText("clock") || defaults.clock) as "12h" | "24h",
       theme: (prefText("theme") || "system") as "light" | "dark" | "system",
       backupReminderDays: num("backupReminderDays") ?? 7,
-      lastBackupAt: prefText("lastBackupAt") || null,
+      lastBackupAt: prefMoment("lastBackupAt") || null,
       onboarded: pref.get("onboarded")?.bool("Value") ?? false,
       schemaVersion: num("schemaVersion") ?? SCHEMA_VERSION,
-      firstUsedAt: prefText("firstUsedAt") || null,
-      backupSnoozedUntil: prefText("backupSnoozedUntil") || null,
+      firstUsedAt: prefMoment("firstUsedAt") || null,
+      backupSnoozedUntil: prefMoment("backupSnoozedUntil") || null,
     });
   }
 
@@ -437,8 +449,13 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     const json = parseJson(mappingsText, rec, ctx);
     if (Array.isArray(json)) {
       for (const m of json as { id?: string; updatedAt?: string; bankName: string; mapping: unknown }[]) {
+        const updatedAt = m.updatedAt ? normalizeMoment(m.updatedAt) : "";
+        if (updatedAt === null) {
+          ctx.issues.push({ sheet: rec.sheet, row: rec.n, column: "Value", message: `importMappings updatedAt ${MOMENT_HINT}` });
+          continue;
+        }
         add("importMappings", rec, {
-          id: m.id || uuid(), createdAt: m.updatedAt || exportedAt, updatedAt: m.updatedAt ?? "", bankName: m.bankName, mapping: m.mapping,
+          id: m.id || uuid(), createdAt: updatedAt || exportedAt, updatedAt, bankName: m.bankName, mapping: m.mapping,
         });
       }
     } else if (json !== undefined) rec.problem("Value", "importMappings must be a JSON array");
@@ -449,7 +466,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
 
 // ---------------------------------------------------------------------------------------------
 
-type Ctx = { issues: RestoreIssue[]; dayFirst: boolean };
+type Ctx = { issues: RestoreIssue[]; dayFirst: boolean; number: NumberFormat };
 type Cell = XLSX.CellObject;
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -494,7 +511,73 @@ function parseJson(text: string, rec: Rec, ctx: Ctx): unknown {
   }
 }
 
-const isBlank = (c: Cell | undefined) => !c || c.t === "z" || c.t === "e" || (c.t === "s" && String(c.v).trim() === "");
+const isBlank = (c: Cell | undefined) => !c || c.t === "z" || (c.t === "s" && String(c.v).trim() === "");
+
+const ERROR_TEXT: Record<number, string> = {
+  0: "#NULL!", 7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 29: "#NAME?", 36: "#NUM!", 42: "#N/A", 43: "#GETTING_DATA",
+};
+const errorText = (c: Cell) => c.w ?? ERROR_TEXT[c.v as number] ?? `error ${String(c.v)}`;
+
+const MOMENT_HINT = "must be an ISO 8601 date and time with Z or an offset, such as 2026-12-21T08:00:00.000Z";
+const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+/** A full ISO 8601 date-time with Z or an offset, as the canonical UTC string; null if it is anything else. */
+function normalizeMoment(s: string): string | null {
+  const t = s.trim();
+  const ms = ISO_MOMENT.test(t) && isValidDateStr(t.slice(0, 10)) ? Date.parse(t) : NaN; // Date.parse rolls Feb 31 into March
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+type NumberFormat = { decimal: string; group: string; indian: boolean };
+/** The decimal mark and grouping of a locale (en-US when it is not a valid one). */
+function numberFormat(locale: string): NumberFormat {
+  let parts: Intl.NumberFormatPart[];
+  try {
+    parts = new Intl.NumberFormat(locale).formatToParts(12345678.5);
+  } catch {
+    parts = new Intl.NumberFormat("en-US").formatToParts(12345678.5);
+  }
+  const ints = parts.filter((p) => p.type === "integer").map((p) => p.value.length);
+  return {
+    decimal: parts.find((p) => p.type === "decimal")?.value ?? ".",
+    group: parts.find((p) => p.type === "group")?.value ?? ",",
+    indian: ints.slice(1, -1).includes(2), // 1,23,45,678
+  };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const CURRENCY = String.raw`(?:\p{Sc}|[A-Z]{3})`;
+
+/**
+ * Number text as a person types it: an optional currency symbol or 3-letter code at either end,
+ * "-", U+2212 or "(...)" for negative, and the locale's grouping and decimal mark. Null if anything else.
+ */
+function parseNumberText(raw: string, fmt: NumberFormat): number | null {
+  let s = raw.trim();
+  let negative = false;
+  const paren = /^\((.*)\)$/s.exec(s);
+  if (paren) {
+    negative = true;
+    s = paren[1].trim();
+  }
+  let signed = false;
+  const sign = () => {
+    const m = signed ? null : /^([-\u2212+])\s*/.exec(s);
+    if (!m) return;
+    signed = true;
+    negative ||= m[1] !== "+";
+    s = s.slice(m[0].length);
+  };
+  sign();
+  s = s.replace(new RegExp(`^${CURRENCY}\\s*`, "u"), "");
+  sign();
+  s = s.replace(new RegExp(`\\s*${CURRENCY}$`, "u"), "").trim();
+  const g = /^[\s\u00a0\u202f]$/.test(fmt.group) ? "[ \\u00a0\\u202f]" : escapeRe(fmt.group);
+  const d = escapeRe(fmt.decimal);
+  const int = `(?:\\d+|\\d{1,3}(?:${g}\\d{3})+${fmt.indian ? `|\\d{1,2}(?:${g}\\d{2})*${g}\\d{3}` : ""})`;
+  if (!new RegExp(`^(?:${int}(?:${d}\\d+)?|${d}\\d+)$`).test(s)) return null;
+  const n = Number(s.replace(new RegExp(g, "g"), "").replace(fmt.decimal, "."));
+  return Number.isFinite(n) ? (negative && n ? -n : n) : null;
+}
 const isDateFormatted = (c: Cell) => c.t === "n" && typeof c.z === "string" && XLSX.SSF.is_date(c.z);
 
 function cellText(c: Cell): string {
@@ -537,11 +620,21 @@ class Rec {
 
   problem(column: string, message: string) {
     this.bad = true;
+    if (this.errored.has(norm(column)) && message.endsWith("is required")) return; // the error cell is the cause
     this.ctx.issues.push({ sheet: this.sheet, row: this.n, column, message });
   }
 
+  private errored = new Set<string>();
+
+  /** The cell, or undefined when blank or when it shows an error (which is reported once). */
   private cell(col: string) {
-    return this.cells.get(norm(col));
+    const c = this.cells.get(norm(col));
+    if (c?.t !== "e") return c;
+    if (!this.errored.has(norm(col))) {
+      this.errored.add(norm(col));
+      this.problem(col, `Cell shows ${errorText(c)}; fix or clear it`);
+    }
+    return undefined;
   }
 
   /** The cell as text, untrimmed ("" when blank). */
@@ -554,11 +647,13 @@ class Rec {
     return this.raw(col).trim();
   }
 
-  /** ISO 8601 text as stored; blank is "". */
-  moment(col: string): string {
+  /** A full ISO 8601 date-time, normalised to UTC with milliseconds; blank is "". `name` is what the message calls it. */
+  moment(col: string, name = col): string {
     const s = this.text(col);
-    if (s && Number.isNaN(Date.parse(s))) this.problem(col, `${col} must be an ISO date and time such as 2026-12-21T08:00:00.000Z`);
-    return s;
+    if (!s) return "";
+    const iso = normalizeMoment(s);
+    if (iso === null) this.problem(col, `${name} ${MOMENT_HINT}`);
+    return iso ?? "";
   }
 
   bool(col: string): boolean {
@@ -575,8 +670,7 @@ class Rec {
     let n: number | null | undefined;
     if (c!.t === "n") n = c!.v as number;
     else if (c!.t === "s") {
-      const s = String(c!.v).replace(/[^\d.,\s-]/g, "");
-      n = s.trim() ? parseDecimal(s) : undefined;
+      n = parseNumberText(String(c!.v), this.ctx.number);
     }
     if (typeof n !== "number" || !Number.isFinite(n)) {
       this.problem(col, `${col} must be a number, not "${cellText(c!).trim()}"`);
@@ -620,6 +714,7 @@ class Rec {
   /** One of `allowed` (case-insensitive). Blank gives `fallback`, or an error when there is none. */
   pick<T extends string>(col: string, allowed: readonly T[], fallback?: T): T | null {
     const s = this.text(col);
+    if (this.errored.has(norm(col))) return null;
     if (!s && fallback) return fallback;
     const hit = allowed.find((a) => a === s.toLowerCase());
     if (hit) return hit;
@@ -636,7 +731,8 @@ function readSheet(wb: XLSX.WorkBook, name: string, ctx: Ctx): SheetData {
   const range = XLSX.utils.decode_range(ws["!ref"]);
   const headerAt = (c: number) => {
     const cell = ws[XLSX.utils.encode_cell({ r: range.s.r, c })] as Cell | undefined;
-    return cell && !isBlank(cell) ? cellText(cell).trim() : "";
+    if (cell?.t === "e") ctx.issues.push({ sheet: name, row: range.s.r + 1, message: `Header cell shows ${errorText(cell)}; fix or clear it` });
+    return cell && cell.t !== "e" && !isBlank(cell) ? cellText(cell).trim() : "";
   };
   const columns = Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => ({ c: range.s.c + i, header: headerAt(range.s.c + i) }))
     .filter((x, i, all) => x.header && all.findIndex((y) => norm(y.header) === norm(x.header)) === i);

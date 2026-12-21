@@ -217,3 +217,147 @@ describe("parseWorkbook matching and creation", () => {
     expect(Object.values(snapshot).every((rows) => rows.length === 0)).toBe(true);
   });
 });
+
+const prefs = (locale: string): Aoa => [["Key", "Value"], ["locale", locale]];
+/** Parses one Balance cell of the Accounts sheet; the Preferences locale is optional. */
+const balanceOf = (text: string, locale?: string) => {
+  const wb = book({ Accounts: [["Name", "Kind", "Balance"], ["A", "bank", text]], ...(locale ? { Preferences: prefs(locale) } : {}) });
+  const { snapshot, errors } = parseWorkbook(wb);
+  return { balance: snapshot.accounts[0]?.balance, errors };
+};
+
+describe("fix round 1: number text", () => {
+  it.each([
+    ["3 to 4"], ["1e3"], ["12 apples"], ["€1.234,56"], ["1,2000"], ["--5"], ["1 2"],
+  ])("rejects %j instead of changing its value", (text) => {
+    const { balance, errors } = balanceOf(text);
+    expect(balance).toBeUndefined();
+    expect(errors).toEqual([{ sheet: "Accounts", row: 2, column: "Balance", message: expect.stringContaining("Balance must be a number") }]);
+  });
+
+  it.each([
+    ["(1,200)", -1200], ["−500", -500], ["-₹ 1,200.50", -1200.5], ["₹1,200", 1200], ["INR 1,200", 1200], ["1,200 USD", 1200],
+    ["1.200", 1.2], ["  7 ", 7], [".5", 0.5],
+  ])("reads %j as %d with no locale (en-US marks)", (text, want) => {
+    expect(balanceOf(text)).toEqual({ balance: want, errors: [] });
+  });
+
+  it("takes the decimal mark and grouping from the Preferences locale", () => {
+    expect(balanceOf("€1.234,56", "de-DE")).toEqual({ balance: 1234.56, errors: [] });
+    expect(balanceOf("1.200", "de-DE")).toEqual({ balance: 1200, errors: [] });
+    expect(balanceOf("₹1,20,000", "en-IN")).toEqual({ balance: 120000, errors: [] });
+    expect(balanceOf("₹1,200,000", "en-IN")).toEqual({ balance: 1200000, errors: [] });
+    expect(balanceOf("₹1,20,000", "en-US").errors).toHaveLength(1);
+  });
+
+  it("reports a negative Amount instead of storing it", () => {
+    const wb = book({ Transactions: [["Date", "Type", "Amount"], ["2026-12-21", "expense", "(50)"]] });
+    const { errors, snapshot } = parseWorkbook(wb);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ sheet: "Transactions", row: 2 });
+    expect(snapshot.transactions).toEqual([]);
+  });
+});
+
+describe("fix round 1: timestamps", () => {
+  const tx = (updatedAt: unknown) =>
+    book({ Transactions: [["Date", "Type", "Amount", "updatedAt"], ["2026-12-21", "income", 5, updatedAt]] });
+
+  it.each([["1"], ["Dec 21"], ["12/21/2026"], ["2026-12-21"], ["2026-12-21T08:00"], ["2026-02-31T08:00:00Z"]])(
+    "rejects updatedAt %j",
+    (text) => {
+      const { errors, snapshot } = parseWorkbook(tx(text));
+      expect(errors).toEqual([expect.objectContaining({ sheet: "Transactions", row: 2, column: "updatedAt" })]);
+      expect(snapshot.transactions).toEqual([]);
+    },
+  );
+
+  it("normalises an offset time to the UTC string the merge compares", () => {
+    const { errors, snapshot } = parseWorkbook(tx("2026-12-21T13:30:00+05:30"));
+    expect(errors).toEqual([]);
+    expect(snapshot.transactions[0]).toMatchObject({ updatedAt: "2026-12-21T08:00:00.000Z", createdAt: "2026-12-21T08:00:00.000Z" });
+  });
+
+  it("checks When, Created and Preferences timestamps", () => {
+    const wb = book({
+      Setup: [SETUP, setupRow({ Type: "Habit", Label: "Run", Kind: "build", Target: 1, Created: "yesterday" })],
+      Accounts: [["Name", "Kind", "Balance"], ["Bank", "bank", 1]],
+      "Account history": [["When", "Account", "Action", "Balance"], ["21 Dec", "Bank", "created", 1]],
+      Preferences: [["Key", "Value"], ["lastBackupAt", "yesterday"], ["firstUsedAt", "2026-01-02T03:04:05+00:00"]],
+    });
+    const { errors, snapshot } = parseWorkbook(wb);
+    expect(errors.map((e) => [e.sheet, e.row, e.column])).toEqual([
+      ["Setup", 2, "Created"], ["Account history", 2, "When"], ["Preferences", 2, "Value"],
+    ]);
+    expect(errors[2].message).toContain("lastBackupAt");
+    expect(snapshot.settings).toEqual([]); // the unreadable timestamp stops the row; the other field was fine
+  });
+
+  it("an unreadable exportedAt is an issue on _meta, and the rest still parses", () => {
+    const wb = book({ _meta: [["Key", "Value"], ["exportedAt", "last Tuesday"]], Journal: [["Date", "Text"], ["2026-12-21", "x"]] });
+    const { errors, snapshot } = parseWorkbook(wb);
+    expect(errors).toEqual([expect.objectContaining({ sheet: "_meta", row: 2, column: "Value" })]);
+    expect(errors[0].message).toContain("exportedAt");
+    expect(Number.isNaN(Date.parse(snapshot.journal[0].createdAt))).toBe(false);
+    expect(snapshot.journal).toHaveLength(1);
+  });
+});
+
+describe("fix round 1: task rows without a Block id", () => {
+  const tasks = (...rows: Aoa) => book({ Tasks: [header("Tasks"), ...rows] });
+  const exported = ["2026-12-21", "Morning", "09:00", "11:00", "Write", null, 0, 3, "b1", "t1"];
+  const typed = ["2026-12-21", " morning ", "9:00", "11:00", "Read", null, null, null, null, null];
+
+  it.each([
+    ["after", [exported, typed]],
+    ["before", [typed, exported]],
+  ])("joins the exported block when typed %s it", (_, rows) => {
+    const { snapshot, errors } = parseWorkbook(tasks(...rows));
+    expect(errors).toEqual([]);
+    expect(snapshot.taskBlocks.map((b) => [b.id, b.sortOrder])).toEqual([["b1", 3]]);
+    expect(snapshot.dailyTasks.map((t) => [t.blockId, t.text]).sort()).toEqual([["b1", "Read"], ["b1", "Write"]]);
+  });
+
+  it("still makes one new block for rows that match no Block id", () => {
+    const { snapshot } = parseWorkbook(tasks(exported, [...typed.slice(0, 2), "13:00", "14:00", "A"], [...typed.slice(0, 2), "13:00", "14:00", "B"]));
+    expect(snapshot.taskBlocks).toHaveLength(2);
+    expect(snapshot.dailyTasks.filter((t) => t.blockId !== "b1").map((t) => t.text)).toEqual(["A", "B"]);
+  });
+});
+
+describe("fix round 1: error cells", () => {
+  const withError = (sheet: string, aoa: Aoa, at: string, w?: string) => {
+    const wb = book({ [sheet]: aoa });
+    wb.Sheets[sheet][at] = { t: "e", v: 42, ...(w ? { w } : {}) };
+    return parseWorkbook(wb);
+  };
+
+  it("a #REF! in Settled is an issue, not an outstanding debt", () => {
+    const { errors, snapshot } = withError(
+      "Owed to me", [["Date", "Who", "Kind", "Amount", "Settled"], ["2026-12-10", "Sam", "lent", 100, "x"]], "E2", "#REF!",
+    );
+    expect(errors).toEqual([{ sheet: "Owed to me", row: 2, column: "Settled", message: "Cell shows #REF!; fix or clear it" }]);
+    expect(snapshot.receivables).toEqual([]);
+  });
+
+  it("an error in a required column names the error, not a missing value", () => {
+    const { errors } = withError("Transactions", [["Date", "Type", "Amount"], ["2026-12-21", "income", 1]], "C2", "#N/A");
+    expect(errors).toEqual([{ sheet: "Transactions", row: 2, column: "Amount", message: "Cell shows #N/A; fix or clear it" }]);
+  });
+
+  it("an error in a log cell drops nothing silently, and a cell without text uses the error code", () => {
+    const { errors, snapshot } = withError("Daily", [["Date", "Mood", "Balance"], ["2026-12-21", 3, 5]], "B2");
+    expect(errors).toEqual([{ sheet: "Daily", row: 2, column: "Mood", message: "Cell shows #N/A; fix or clear it" }]);
+    expect(snapshot.dailyBalances).toEqual([]);
+  });
+
+  it("an error in a date, a Kind and a header is reported once each", () => {
+    const wb = book({ Accounts: [["Name", "Kind", "Balance"], ["A", "bank", 1]], Journal: [["Date", "Text"], ["2026-12-21", "x"]] });
+    wb.Sheets.Accounts.B2 = { t: "e", v: 23, w: "#REF!" };
+    wb.Sheets.Journal.A2 = { t: "e", v: 23, w: "#REF!" };
+    wb.Sheets.Journal.C1 = { t: "e", v: 23, w: "#REF!" };
+    wb.Sheets.Journal["!ref"] = "A1:C2";
+    const { errors } = parseWorkbook(wb);
+    expect(errors.map((e) => [e.sheet, e.row, e.column ?? null])).toEqual([["Accounts", 2, "Kind"], ["Journal", 1, null], ["Journal", 2, "Date"]]);
+  });
+});
