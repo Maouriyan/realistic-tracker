@@ -188,7 +188,8 @@ describe("settings", () => {
     expect(await adapter.list("importRules")).toMatchObject([{ source: "calendar", match: "standup", targetId: cat.id }]);
     await user.click(screen.getByRole("button", { name: "Delete rule standup" }));
     await waitFor(async () => expect(await adapter.list("importRules")).toEqual([]));
-    await user.click((await screen.findAllByRole("button", { name: "Undo" })).at(-1)!);
+    const toastEl = (await screen.findByText("Deleted rule “standup”")).closest("li")!;
+    await user.click(within(toastEl as HTMLElement).getByRole("button", { name: "Undo" }));
     await waitFor(async () => expect(await adapter.list("importRules")).toMatchObject([{ match: "standup" }]));
   });
 });
