@@ -2,11 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { App } from "@/App";
+import { createMemoryAdapter } from "@/data/memoryAdapter";
 
 const NAV = ["Dashboard", "Day", "Week", "Calendar", "Journal", "Money", "Reports", "Settings"];
 
 function renderApp(path = "/dashboard") {
-  return render(<App history={createMemoryHistory({ initialEntries: [path] })} />);
+  return render(<App adapter={createMemoryAdapter()} history={createMemoryHistory({ initialEntries: [path] })} />);
 }
 
 describe("app shell", () => {

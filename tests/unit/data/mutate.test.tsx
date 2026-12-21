@@ -1,0 +1,47 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { toastFn, toastError } = vi.hoisted(() => {
+  const toastError = vi.fn();
+  const toastSuccess = vi.fn();
+  const toastFn = Object.assign(vi.fn(), { error: toastError, success: toastSuccess });
+  return { toastFn, toastError };
+});
+vi.mock("sonner", () => ({ toast: toastFn }));
+
+import { runWrite } from "@/data/mutate";
+
+describe("runWrite", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("runWrite returns value on success", async () => {
+    expect(await runWrite("a habit", async () => 42)).toBe(42);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("runWrite shows error toast and returns undefined on throw", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await runWrite("the habit", async () => {
+      throw new Error("boom");
+    });
+    expect(result).toBeUndefined();
+    expect(toastError).toHaveBeenCalledWith("Couldn't save the habit. Your input is still here — try again.");
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("undo action calls undo fn", async () => {
+    const undo = vi.fn(async () => {});
+    await runWrite("a habit", async () => 1, { undo });
+    expect(toastFn).toHaveBeenCalledTimes(1);
+    const [message, options] = toastFn.mock.calls[0];
+    expect(message).toBe("Deleted");
+    expect(options.action.label).toBe("Undo");
+    options.action.onClick();
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a custom success message with undo", async () => {
+    await runWrite("a habit", async () => 1, { undo: async () => {}, success: "Habit archived" });
+    expect(toastFn.mock.calls[0][0]).toBe("Habit archived");
+  });
+});
