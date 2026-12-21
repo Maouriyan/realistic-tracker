@@ -238,3 +238,35 @@ describe("dexie adapter indexes", () => {
     expect(full).not.toHaveBeenCalled();
   });
 });
+
+describe("dexie adapter reads", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const slot = (date: string, hour: number): Row<"timeSlots"> => ({
+    id: `ts:${date}:${hour}:0:c`, date, hour, half: 0, categoryId: "c", createdAt: TS, updatedAt: TS,
+  });
+
+  it("an equality filter on an indexed field reads only the matching rows, not the whole table", async () => {
+    const a = createDexieAdapter(uniqueName());
+    await a.putMany("timeSlots", [slot("2026-01-01", 1), slot("2026-01-01", 2), slot("2026-01-02", 3)]);
+    // A full-table read walks the object store itself; an index lookup walks an IDBIndex instead.
+    const store = vi.spyOn(IDBObjectStore.prototype, "getAll");
+    const cursor = vi.spyOn(IDBObjectStore.prototype, "openCursor");
+    const rows = await a.list("timeSlots", { eq: { date: "2026-01-01" } });
+    expect(ids(rows)).toEqual(["ts:2026-01-01:1:0:c", "ts:2026-01-01:2:0:c"]);
+    expect(store).not.toHaveBeenCalled();
+    expect(cursor).not.toHaveBeenCalled();
+  });
+
+  it("an equality filter on an unindexed field still works", async () => {
+    const a = createDexieAdapter(uniqueName());
+    await a.putMany("timeSlots", [slot("2026-01-01", 1), slot("2026-01-01", 2)]);
+    expect(ids(await a.list("timeSlots", { eq: { hour: 2 } }))).toEqual(["ts:2026-01-01:2:0:c"]);
+  });
+
+  it("combines an indexed equality with another field", async () => {
+    const a = createDexieAdapter(uniqueName());
+    await a.putMany("timeSlots", [slot("2026-01-01", 1), slot("2026-01-01", 2), slot("2026-01-02", 2)]);
+    expect(ids(await a.list("timeSlots", { eq: { date: "2026-01-01", hour: 2 } }))).toEqual(["ts:2026-01-01:2:0:c"]);
+  });
+});

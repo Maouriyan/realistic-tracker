@@ -19,9 +19,14 @@ export function DataProvider({ adapter, children }: { adapter: StorageAdapter; c
     [adapter, queryClient],
   );
 
-  // Dev-only: lets e2e tests seed data through page.evaluate. Stripped from production builds.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (import.meta.env.DEV) (window as any).__rt = { adapter };
+  // Dev-only: lets e2e tests seed data through page.evaluate, and `__seedLarge` fills three years of
+  // data for the performance check (scripts/seed-large.ts). Stripped from production builds.
+  if (import.meta.env.DEV) {
+    Object.assign(window, {
+      __rt: { adapter },
+      __seedLarge: async (years?: number) => (await import("../../scripts/seed-large")).seedLarge(adapter, years),
+    });
+  }
 
   return <AdapterContext.Provider value={adapter}>{children}</AdapterContext.Provider>;
 }

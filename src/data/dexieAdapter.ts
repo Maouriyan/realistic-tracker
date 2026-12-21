@@ -138,13 +138,23 @@ export function createDexieAdapter(
     }
   };
 
-  /** Committed rows, narrowed by the range index when there is one, then filtered and ordered. */
+  /**
+   * Committed rows, narrowed by an index when the filter allows it, then filtered and ordered.
+   * A range on an indexed field wins; otherwise an equality on an indexed field. Anything else
+   * reads the whole table, so the filter fields used on large tables must be indexed.
+   */
   async function readList<T extends TableName>(name: T, filter?: Filter<T>): Promise<Row<T>[]> {
     const t = table(name);
+    const indexed = (INDEXES[name] ?? []) as string[];
     const range = filter?.range;
+    const eq = Object.entries(filter?.eq ?? {}).find(
+      ([k, v]) => indexed.includes(k) && (typeof v === "string" || typeof v === "number"),
+    );
     let rows: Row<T>[];
-    if (range && ((INDEXES[name] ?? []) as string[]).includes(range.field)) {
+    if (range && indexed.includes(range.field)) {
       rows = await t.where(range.field).between(range.from, range.to, true, true).toArray();
+    } else if (eq) {
+      rows = await t.where(eq[0]).equals(eq[1] as string | number).toArray();
     } else {
       rows = await t.toArray();
     }
