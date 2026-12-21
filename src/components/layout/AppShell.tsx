@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 import { APP_NAME, NAV_ITEMS } from "@/components/layout/nav";
 import { Button } from "@/components/ui/button";
+import { useSettings } from "@/data/hooks";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
@@ -23,12 +24,32 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** Applies settings.theme to <html>; "system" follows the device and updates live. */
+function useTheme() {
+  const theme = useSettings()?.theme;
+  useEffect(() => {
+    if (!theme) return;
+    const root = document.documentElement;
+    if (theme !== "system") {
+      root.classList.toggle("dark", theme === "dark");
+      return;
+    }
+    const query = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const apply = () => root.classList.toggle("dark", query?.matches ?? false);
+    apply();
+    query?.addEventListener("change", apply);
+    return () => query?.removeEventListener("change", apply);
+  }, [theme]);
+}
+
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
+  useTheme();
+  const appName = useSettings()?.appName ?? APP_NAME;
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-56 shrink-0 flex-col gap-6 border-r border-sidebar-border bg-sidebar p-4 md:flex">
-        <div className="px-3 text-base font-semibold">{APP_NAME}</div>
+        <div className="px-3 text-base font-semibold">{appName}</div>
         <NavLinks />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -40,14 +61,14 @@ export function AppShell() {
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-64 bg-sidebar">
-              <SheetTitle>{APP_NAME}</SheetTitle>
+              <SheetTitle>{appName}</SheetTitle>
               <SheetDescription className="sr-only">Navigate between pages</SheetDescription>
               <div className="mt-4">
                 <NavLinks onNavigate={() => setMenuOpen(false)} />
               </div>
             </SheetContent>
           </Sheet>
-          <span className="font-semibold">{APP_NAME}</span>
+          <span className="font-semibold">{appName}</span>
         </header>
         <main className="flex-1 p-4 md:p-6">
           <Outlet />

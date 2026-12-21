@@ -6,3 +6,10 @@ afterEach(() => cleanup());
 
 // jsdom does not implement scrollTo; the router calls it on navigation.
 window.scrollTo = () => {};
+
+// jsdom has no ResizeObserver; Radix Switch (and friends) measure with it.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};

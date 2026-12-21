@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { DuplicateLabelError } from "@/data/repo/labels";
 
 /**
  * Every UI write goes through here. On failure shows an error toast and returns undefined;
@@ -13,6 +14,11 @@ export async function runWrite<T>(
   try {
     result = await fn();
   } catch (err) {
+    // A clashing label is the user's to fix, so say exactly what clashed.
+    if (err instanceof DuplicateLabelError) {
+      toast.error(err.message);
+      return undefined;
+    }
     console.error(err);
     toast.error(`Couldn't save ${what}. Your input is still here — try again.`);
     return undefined;
