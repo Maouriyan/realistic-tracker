@@ -16,7 +16,7 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
   let bank: string;
   const draft = (over: Partial<TxDraft> = {}): TxDraft => ({
     date: "2026-12-10", amount: 10, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: bank,
-    toAccountId: null, note: "x", importBatchId: null, importHash: "aaaaaaaa", ...over,
+    toAccountId: null, note: "x", importBatchId: null, importHash: "aaaaaaaaaaaaaaaa", ...over,
   });
 
   beforeEach(async () => {
@@ -141,6 +141,39 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("rows already counted in the balance", () => {
+    it("by default the import moves the balance", async () => {
+      await applyBankImport(a, { drafts: [draft({ importHash: "h1", amount: 30 })], newRules: [], bankName: "B", mapping });
+      expect((await a.get("accounts", bank))!.balance).toBe(970);
+      expect((await a.list("accountLogs")).some((l) => l.action === "import adjustment")).toBe(false);
+    });
+
+    it("keepBalance adds the rows but puts the balance back, logged as an import adjustment", async () => {
+      const { batchId } = await applyBankImport(a, {
+        drafts: [draft({ importHash: "h1", amount: 30 }), draft({ importHash: "h2", amount: 100, type: "income" })],
+        newRules: [], bankName: "B", mapping, keepBalance: true,
+      });
+      expect(await a.list("transactions")).toHaveLength(2);
+      expect((await a.get("accounts", bank))!.balance).toBe(1000);
+      const adj = (await a.list("accountLogs")).filter((l) => l.action === "import adjustment");
+      expect(adj).toHaveLength(1);
+      expect(adj[0]).toMatchObject({ accountId: bank, balance: 1000, previousBalance: 1070 });
+      // Undo keeps the balance where it is too.
+      await deleteImportBatch(a, batchId);
+      expect(await a.list("transactions")).toHaveLength(0);
+      expect((await a.get("accounts", bank))!.balance).toBe(1000);
+    });
+
+    it("keepBalance writes no adjustment when the rows net to zero", async () => {
+      await applyBankImport(a, {
+        drafts: [draft({ importHash: "h1", amount: 30 }), draft({ importHash: "h2", amount: 30, type: "income" })],
+        newRules: [], bankName: "B", mapping, keepBalance: true,
+      });
+      expect((await a.list("accountLogs")).some((l) => l.action === "import adjustment")).toBe(false);
+      expect((await a.get("accounts", bank))!.balance).toBe(1000);
     });
   });
 });

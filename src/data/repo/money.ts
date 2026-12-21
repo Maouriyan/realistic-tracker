@@ -83,7 +83,16 @@ export async function createAccount(
   });
 }
 
-export async function reconcileAccount(a: StorageAdapter, accountId: string, newBalance: number): Promise<Row<"accounts">> {
+/**
+ * Sets the balance to what it really is, logged as `reconciled`. A bank import that was already
+ * counted uses the same step with action `import adjustment` (and its own log id).
+ */
+export async function reconcileAccount(
+  a: StorageAdapter,
+  accountId: string,
+  newBalance: number,
+  opts: { action?: "reconciled" | "import adjustment"; logId?: string } = {},
+): Promise<Row<"accounts">> {
   return a.transaction(["accounts", "accountLogs"], async (tx) => {
     const acct = await tx.get("accounts", accountId);
     if (!acct) throw new MoneyRuleError("That account no longer exists");
@@ -91,8 +100,8 @@ export async function reconcileAccount(a: StorageAdapter, accountId: string, new
     const next = { ...acct, balance: round2(newBalance), updatedAt: at };
     await tx.put("accounts", next);
     await tx.put("accountLogs", {
-      id: uuid(), accountId, at, action: "reconciled", balance: next.balance, previousBalance: acct.balance,
-      createdAt: at, updatedAt: at,
+      id: opts.logId ?? uuid(), accountId, at, action: opts.action ?? "reconciled", balance: next.balance,
+      previousBalance: acct.balance, createdAt: at, updatedAt: at,
     });
     return next;
   });

@@ -251,4 +251,21 @@ describe("Bank import dialog", () => {
     expect((await adapter.get("accounts", account!.id))!.balance).toBe(500);
     await waitFor(() => expect(screen.queryByRole("list", { name: "Recent bank imports" })).not.toBeInTheDocument());
   });
+
+  it("shows how the balance will change, and can leave it as it is", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    await chooseFile(user, dialog, "signed.csv", account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    expect(within(dialog).getByText("Main bank balance will go from $500.00 to $1,924.25.")).toBeInTheDocument();
+    const keep = within(dialog).getByRole("checkbox", { name: "These are already counted in my balance (don't change it)" });
+    expect(keep).not.toBeChecked();
+    await user.click(keep);
+    expect(within(dialog).getByText("Main bank balance will stay at $500.00.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await adapter.list("transactions")).toHaveLength(5);
+    expect((await adapter.get("accounts", account!.id))!.balance).toBe(500);
+    const adj = (await adapter.list("accountLogs")).filter((l) => l.action === "import adjustment");
+    expect(adj).toMatchObject([{ accountId: account!.id, balance: 500, previousBalance: 1924.25 }]);
+  });
 });

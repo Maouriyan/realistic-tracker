@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { applyBankImport, deleteImportBatch } from "@/data/repo/bankImport";
+import { balanceDeltas, round2 } from "@/domain/money";
 import type { BankMapping, BankRow } from "@/imports/bankCsv";
 import { rowKey } from "@/imports/rowKey";
 
@@ -59,6 +60,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [showAll, setShowAll] = useState(false);
   const [skipText, setSkipText] = useState<string | null>(null);
   const [skipError, setSkipError] = useState<string | null>(null);
+  const [keepBalance, setKeepBalance] = useState(false);
   const num = useNumberParser();
   const latest = useRef(0);
 
@@ -80,6 +82,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     setShowAll(false);
     setSkipText(null);
     setSkipError(null);
+    setKeepBalance(false);
   }, [open]);
 
   // Read the file and load the CSV code only now, so it isn't part of the app's first load.
@@ -172,6 +175,14 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const willAdd = useMemo(() => new Map((plan?.toAdd ?? []).map((t) => [rowKey(t), t])), [plan]);
   const labelOfCategory = (id: string) => moneyCategories.find((c) => c.id === id)?.label ?? "Uncategorised";
   const labelOf = (id: string) => activeAccounts.find((a) => a.id === id)?.name ?? "";
+  const target = activeAccounts.find((a) => a.id === accountId);
+  const balanceAfter = target
+    ? round2(
+        (plan?.toAdd ?? [])
+          .flatMap((t) => balanceDeltas(t, new Map([[target.id, target.kind]])))
+          .reduce((sum, d) => sum + d.delta, target.balance),
+      )
+    : null;
 
   const newRules = groups
     .map(([key, g]) => ({ key, match: (ruleText[key] ?? g.description).trim() }))
@@ -183,7 +194,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     if (!plan || !mapping) return;
     setApplying(true);
     const done = await runWrite("your bank import", () =>
-      applyBankImport(adapter, { drafts: plan.toAdd, newRules, bankName, mapping }),
+      applyBankImport(adapter, { drafts: plan.toAdd, newRules, bankName, mapping, keepBalance }),
     );
     setApplying(false);
     if (!done) return;
@@ -373,6 +384,17 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
                   <p className="text-muted-foreground">
                     {categorised} filed by your rules{groups.length > 0 ? `, ${plan.toAdd.length - categorised} to file below` : ""}.
                   </p>
+                  {target && balanceAfter !== null && (
+                    <p>
+                      {keepBalance || balanceAfter === target.balance
+                        ? `${target.name} balance will stay at ${fmt.money(target.balance)}.`
+                        : `${target.name} balance will go from ${fmt.money(target.balance)} to ${fmt.money(balanceAfter)}.`}
+                    </p>
+                  )}
+                  <label className="flex min-h-10 items-center gap-2">
+                    <Checkbox checked={keepBalance} onCheckedChange={(c) => setKeepBalance(c === true)} />
+                    <span>These are already counted in my balance (don&apos;t change it)</span>
+                  </label>
                 </div>
               )}
               {plan.duplicates > 0 && plan.toAdd.length > 0 && (

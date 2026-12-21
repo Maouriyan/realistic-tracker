@@ -4,7 +4,7 @@ import type { TxDraft } from "@/data/repo/money";
 import type { Row } from "@/data/schema";
 import { round2 } from "@/domain/money";
 import { isValidDateStr } from "@/lib/dates";
-import { fnv1a } from "@/lib/hash";
+import { fnv1a64 } from "@/lib/hash";
 import { rowKey } from "./rowKey";
 import { matchRule } from "./rules";
 
@@ -232,7 +232,7 @@ export function parseBankCsv(text: string, mapping: BankMapping): { drafts: Bank
     const base = `${date}|${amountText}|${descriptionKey(description)}`;
     const occurrence = seen.get(base) ?? 0;
     seen.set(base, occurrence + 1);
-    drafts.push({ date, amount, type, description, importHash: fnv1a(`${base}|${occurrence}`) });
+    drafts.push({ date, amount, type, description, importHash: fnv1a64(`${base}|${occurrence}`) });
   });
   return { drafts, errors };
 }

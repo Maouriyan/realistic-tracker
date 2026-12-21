@@ -181,6 +181,7 @@ describe("parseBankCsv", () => {
     const coffee = drafts.filter((d) => d.description === "COFFEE BAR");
     expect(coffee).toHaveLength(2);
     expect(coffee[0].importHash).not.toBe(coffee[1].importHash);
+    for (const t of coffee) expect(t.importHash).toMatch(/^[0-9a-f]{16}$/); // 64-bit FNV-1a
     const plan = planBankImport(drafts, [], [], "acct");
     expect(plan.toAdd.filter((t) => t.note === "COFFEE BAR")).toHaveLength(2);
     expect(plan.duplicates).toBe(0);
@@ -225,7 +226,7 @@ describe("parseBankCsv", () => {
     const a = parseBankCsv("Date,Description,Amount\n2026-12-01,Corner   Shop ,-18.7\n", signed).drafts[0];
     const b = parseBankCsv("Date,Description,Amount\n2026-12-01,  corner shop,\"-18.70\"\n", signed).drafts[0];
     expect(a.importHash).toBe(b.importHash);
-    expect(a.importHash).toMatch(/^[0-9a-f]{8}$/);
+    expect(a.importHash).toMatch(/^[0-9a-f]{16}$/);
     const other = parseBankCsv("Date,Description,Amount\n2026-12-01,Corner Shop,-18.71\n", signed).drafts[0];
     expect(other.importHash).not.toBe(a.importHash);
     expect(descriptionKey("  Corner   SHOP ")).toBe("corner shop");
