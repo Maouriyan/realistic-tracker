@@ -9,7 +9,7 @@ import { runAdapterContract } from "./adapterContract";
 let n = 0;
 const uniqueName = () => `rt-test-${Date.now()}-${n++}`;
 
-runAdapterContract(async () => createDexieAdapter(uniqueName()));
+runAdapterContract(async (options) => createDexieAdapter(uniqueName(), options));
 
 const TS = "2026-01-01T00:00:00.000Z";
 const category = (id: string, label = id): Row<"categories"> => ({
@@ -21,43 +21,6 @@ describe("dexie adapter transactions", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-  });
-
-  it("reads through the outer adapter inside a callback see committed data and do not block", async () => {
-    const a = createDexieAdapter(uniqueName());
-    await a.put("categories", category("c1", "Committed"));
-    const seen = await a.transaction(["categories"], async (tx) => {
-      await tx.put("categories", category("c1", "Pending"));
-      return [(await a.get("categories", "c1"))?.label, ids(await a.list("categories"))];
-    });
-    expect(seen).toEqual(["Committed", ["c1"]]);
-    expect((await a.get("categories", "c1"))?.label).toBe("Pending");
-  });
-
-  it("awaiting an outer-adapter write inside a callback times out with a clear error instead of deadlocking", async () => {
-    const a = createDexieAdapter(uniqueName(), { transactionTimeoutMs: 50 });
-    const listener = vi.fn();
-    a.subscribe(listener);
-    let lateWrite: Promise<unknown> | undefined;
-    const outerPut = { done: false };
-    const err = await a
-      .transaction(["categories"], async (tx) => {
-        await tx.put("categories", category("in-tx"));
-        await a.put("categories", category("outer"));
-        outerPut.done = true;
-        lateWrite = tx.put("categories", category("after-timeout"));
-        await lateWrite;
-      })
-      .catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toContain("Use the transaction's adapter inside transaction()");
-    // The queued outer write runs once the abandoned transaction lets go; the transaction's own
-    // writes, and any it tries after timing out, are never saved.
-    await vi.waitFor(() => expect(outerPut.done).toBe(true));
-    await expect(lateWrite).rejects.toThrow("This transaction has already finished");
-    expect(ids(await a.list("categories"))).toEqual(["outer"]);
-    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it("a failed commit writes nothing and notifies nothing", async () => {
@@ -112,6 +75,34 @@ describe("dexie adapter transactions", () => {
     expect(request.mock.calls.every(([name]) => name === "realistic-tracker:write")).toBe(true);
     expect(held).toBe(false);
     expect(ids(await a.list("categories"))).toEqual(["c1", "c2"]);
+  });
+
+  it("releases the write lock when the transaction callback rejects", async () => {
+    let held = false;
+    const request = vi.fn(async (_name: string, cb: () => Promise<unknown>) => {
+      held = true;
+      try {
+        return await cb();
+      } finally {
+        held = false;
+      }
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    const a = createDexieAdapter(uniqueName());
+    await expect(
+      a.transaction(["categories"], async (tx) => {
+        await tx.put("categories", category("c1"));
+        await new Promise((r) => setTimeout(r, 0));
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(held).toBe(false);
+    // The next writer gets the lock and runs.
+    await a.put("categories", category("c2"));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(held).toBe(false);
+    expect(ids(await a.list("categories"))).toEqual(["c2"]);
   });
 });
 

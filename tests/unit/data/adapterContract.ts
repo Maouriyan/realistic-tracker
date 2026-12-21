@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { ValidationError, type StorageAdapter } from "@/data/adapter";
+import { TransactionTimeoutError, ValidationError, type AdapterOptions, type StorageAdapter } from "@/data/adapter";
 import { TABLES, emptySnapshot, type Row } from "@/data/schema";
 
 const TS = "2026-01-01T00:00:00.000Z";
@@ -19,9 +19,9 @@ const txn = (id: string, date: string): Row<"transactions"> => ({
 });
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
-export function runAdapterContract(make: () => Promise<StorageAdapter>) {
-  async function fresh() {
-    const a = await make();
+export function runAdapterContract(make: (options?: AdapterOptions) => Promise<StorageAdapter>) {
+  async function fresh(options?: AdapterOptions) {
+    const a = await make(options);
     await a.open();
     return a;
   }
@@ -348,6 +348,44 @@ export function runAdapterContract(make: () => Promise<StorageAdapter>) {
       expect((await a.list("habits")).map((h) => h.id)).toEqual(["new"]);
       expect((await a.list("categories")).map((c) => c.id)).toEqual(["c1"]);
       expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads through the outer adapter inside a callback see committed data and do not block", async () => {
+      const a = await fresh();
+      await a.put("categories", category("c1", "Committed"));
+      const seen = await a.transaction(["categories"], async (tx) => {
+        await tx.put("categories", category("c1", "Pending"));
+        return [(await a.get("categories", "c1"))?.label, (await a.list("categories")).map((c) => c.id)];
+      });
+      expect(seen).toEqual(["Committed", ["c1"]]);
+      expect((await a.get("categories", "c1"))?.label).toBe("Pending");
+    });
+
+    it("awaiting an outer-adapter write inside a callback times out instead of deadlocking", async () => {
+      const a = await fresh({ transactionTimeoutMs: 50 });
+      const listener = vi.fn();
+      a.subscribe(listener);
+      let lateWrite: Promise<unknown> | undefined;
+      const outerPut = { done: false };
+      const err = await a
+        .transaction(["categories"], async (tx) => {
+          await tx.put("categories", category("in-tx"));
+          await a.put("categories", category("outer"));
+          outerPut.done = true;
+          lateWrite = tx.put("categories", category("after-timeout"));
+          await lateWrite;
+        })
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(TransactionTimeoutError);
+      expect((err as Error).message).toContain("Use the transaction's adapter inside transaction()");
+      // The transaction's own writes are discarded, and so is any it tries after timing out. The
+      // outer write it was waiting on is saved separately once the transaction has been abandoned.
+      await vi.waitFor(() => expect(outerPut.done).toBe(true));
+      await expect(lateWrite).rejects.toThrow("This transaction has already finished");
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["outer"]);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith(["categories"]);
     });
 
     it("unsubscribe stops notifications", async () => {

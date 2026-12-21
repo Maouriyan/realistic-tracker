@@ -4,7 +4,7 @@ import { emptySnapshot } from "@/data/schema";
 import { ValidationError } from "@/data/adapter";
 import { runAdapterContract } from "./adapterContract";
 
-runAdapterContract(async () => createMemoryAdapter());
+runAdapterContract(async (options) => createMemoryAdapter(undefined, options));
 
 describe("memory adapter", () => {
   it("validates the initial snapshot", () => {

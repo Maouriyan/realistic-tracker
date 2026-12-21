@@ -41,6 +41,39 @@ export class ValidationError extends Error {
   }
 }
 
+export interface AdapterOptions {
+  /** How long a transaction callback may run before it is abandoned and its writes discarded. */
+  transactionTimeoutMs?: number;
+}
+
+/** Long enough for big imports and restores; it only exists to turn a hang into an error. */
+export const DEFAULT_TRANSACTION_TIMEOUT_MS = 120_000;
+
+/**
+ * A transaction callback ran past the time limit. Its own writes were discarded. The usual cause
+ * is awaiting a write made through the outer adapter: that write queues behind the transaction,
+ * so it can only run (and is then saved on its own) once the transaction has been abandoned.
+ */
+export class TransactionTimeoutError extends Error {
+  constructor(public timeoutMs: number) {
+    super(
+      `A transaction ran longer than ${timeoutMs} ms and was abandoned; its own writes were discarded. ` +
+        "Use the transaction's adapter inside transaction() — a write made through the outer adapter " +
+        "inside the callback waits for the transaction to finish, and is saved separately once it has been abandoned.",
+    );
+    this.name = "TransactionTimeoutError";
+  }
+}
+
+/** Settles like `work`, or rejects with TransactionTimeoutError after `timeoutMs`. */
+export function withTimeLimit<R>(work: Promise<R>, timeoutMs: number): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TransactionTimeoutError(timeoutMs)), timeoutMs);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 /** Parse a row against its table schema; returns the parsed value (defaults applied). */
 export function validateRow<T extends TableName>(table: T, row: unknown): Row<T> {
   const result = (schemas[table] as z.ZodType<Row<T>>).safeParse(row);

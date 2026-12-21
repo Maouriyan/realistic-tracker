@@ -1,7 +1,10 @@
 import {
   applyFilter,
+  DEFAULT_TRANSACTION_TIMEOUT_MS,
   validateRow,
   validateSnapshot,
+  withTimeLimit,
+  type AdapterOptions,
   type Filter,
   type StorageAdapter,
 } from "./adapter";
@@ -18,13 +21,28 @@ interface Root {
   listeners: Set<(changed: TableName[]) => void>;
   /** Serialises top-level writes so a clone-and-swap transaction never loses a concurrent write. */
   queue: Promise<unknown>;
+  timeoutMs: number;
 }
 
-function build(root: Root, tx: { data: Data; changed: Set<TableName>; tables: Set<TableName> } | null): StorageAdapter {
+interface Tx {
+  data: Data;
+  changed: Set<TableName>;
+  tables: Set<TableName>;
+  /** False once the transaction has finished (committed, failed or timed out). */
+  open: boolean;
+}
+
+/**
+ * As in the Dexie adapter, a write through the outer adapter inside a transaction callback queues
+ * behind that transaction; if the callback awaits it, the transaction times out with a
+ * TransactionTimeoutError (its own writes discarded) and the queued write then runs on its own.
+ */
+function build(root: Root, tx: Tx | null): StorageAdapter {
   const data = () => (tx ? tx.data : root.data);
   /** Like Dexie, a transaction may only touch the tables it declared (reads and writes). */
   const guard = (...tables: TableName[]) => {
     if (!tx) return;
+    if (!tx.open) throw new Error("This transaction has already finished");
     for (const t of tables) {
       if (!tx.tables.has(t)) throw new Error(`Table ${t} is not part of this transaction`);
     }
@@ -115,8 +133,13 @@ function build(root: Root, tx: { data: Data; changed: Set<TableName>; tables: Se
     transaction<R>(tables: TableName[], fn: (t: StorageAdapter) => Promise<R>): Promise<R> {
       if (tx) return fn(adapter);
       return write(async () => {
-        const inner = { data: cloneData(root.data), changed: new Set<TableName>(), tables: new Set(tables) };
-        const result = await fn(build(root, inner));
+        const inner: Tx = { data: cloneData(root.data), changed: new Set(), tables: new Set(tables), open: true };
+        let result: R;
+        try {
+          result = await withTimeLimit((async () => fn(build(root, inner)))(), root.timeoutMs);
+        } finally {
+          inner.open = false;
+        }
         root.data = inner.data;
         emit([...inner.changed]);
         return result;
@@ -133,8 +156,13 @@ function build(root: Root, tx: { data: Data; changed: Set<TableName>; tables: Se
   return adapter;
 }
 
-export function createMemoryAdapter(initial?: Snapshot): StorageAdapter {
-  const root: Root = { data: emptyData(), listeners: new Set(), queue: Promise.resolve() };
+export function createMemoryAdapter(initial?: Snapshot, options: AdapterOptions = {}): StorageAdapter {
+  const root: Root = {
+    data: emptyData(),
+    listeners: new Set(),
+    queue: Promise.resolve(),
+    timeoutMs: options.transactionTimeoutMs ?? DEFAULT_TRANSACTION_TIMEOUT_MS,
+  };
   if (initial) {
     const valid = validateSnapshot(initial);
     for (const t of TABLES) for (const r of valid[t]) root.data[t].set(r.id, r);

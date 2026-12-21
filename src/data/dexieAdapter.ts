@@ -1,9 +1,12 @@
 import Dexie, { type Table } from "dexie";
 import {
   applyFilter,
+  DEFAULT_TRANSACTION_TIMEOUT_MS,
   StorageUnavailableError,
   validateRow,
   validateSnapshot,
+  withTimeLimit,
+  type AdapterOptions,
   type Filter,
   type StorageAdapter,
 } from "./adapter";
@@ -62,7 +65,6 @@ function probeIndexedDB(probeName: string): Promise<void> {
 }
 
 const WRITE_LOCK = "realistic-tracker:write";
-const DEFAULT_TRANSACTION_TIMEOUT_MS = 10_000;
 
 /** Marks an id the transaction deleted. */
 const DELETED = Symbol("deleted");
@@ -85,11 +87,6 @@ function withWriteLock<R>(op: () => Promise<R>): Promise<R> {
   return locks.request(WRITE_LOCK, op) as Promise<R>;
 }
 
-export interface DexieAdapterOptions {
-  /** How long a transaction callback may run before it is abandoned and nothing is written. */
-  transactionTimeoutMs?: number;
-}
-
 /**
  * IndexedDB-backed adapter.
  *
@@ -107,11 +104,12 @@ export interface DexieAdapterOptions {
  *
  * Inside a transaction callback use only the tx adapter. A write through the outer adapter
  * queues behind the running transaction; if the callback awaits it, the transaction times out
- * (`transactionTimeoutMs`), is abandoned with nothing written, and the queued write then runs.
+ * (`transactionTimeoutMs`) with a TransactionTimeoutError and its own writes are discarded. The
+ * queued outer write then runs and is saved separately, as an ordinary top-level write.
  */
 export function createDexieAdapter(
   dbName = "realistic-tracker",
-  options: DexieAdapterOptions = {},
+  options: AdapterOptions = {},
 ): StorageAdapter {
   const db = new Dexie(dbName);
   db.version(1).stores(stores());
@@ -152,23 +150,6 @@ export function createDexieAdapter(
     const run = queue.then(() => withWriteLock(op));
     queue = run.catch(() => undefined);
     return run;
-  }
-
-  function withTimeLimit<R>(work: Promise<R>): Promise<R> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new Error(
-              `A transaction ran longer than ${timeoutMs} ms and was abandoned; nothing was saved. ` +
-                "Use the transaction's adapter inside transaction() — a write through the outer adapter waits for the transaction to finish.",
-            ),
-          ),
-        timeoutMs,
-      );
-    });
-    return Promise.race([work, limit]).finally(() => clearTimeout(timer));
   }
 
   /** Writes the overlay in one IndexedDB transaction; returns the tables it changed. */
@@ -274,7 +255,7 @@ export function createDexieAdapter(
       const o: Overlay = { tables: new Set(tables), rows: new Map(), cleared: new Set(), open: true };
       let result: R;
       try {
-        result = await withTimeLimit((async () => fn(txAdapter(o)))());
+        result = await withTimeLimit((async () => fn(txAdapter(o)))(), timeoutMs);
       } finally {
         o.open = false;
       }
