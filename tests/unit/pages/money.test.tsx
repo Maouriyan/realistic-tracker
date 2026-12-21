@@ -295,7 +295,7 @@ describe("Owed to me", () => {
     await user.clear(dialog.getByLabelText("Amount"));
     await user.type(dialog.getByLabelText("Amount"), "50");
     await user.click(dialog.getByRole("button", { name: "Save" }));
-    expect((await screen.findAllByText(/can't go below/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("The amount can't go below what has already been received")).length).toBeGreaterThan(0);
     expect((await a.get("receivables", r.id))!.amount).toBe(300);
     await user.clear(dialog.getByLabelText("Amount"));
     await user.type(dialog.getByLabelText("Amount"), "400");

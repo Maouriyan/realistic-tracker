@@ -164,7 +164,7 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: bank, note: "" });
       const err = await recordPayment(a, r.id, { date: "2026-12-13", amount: 200.01, toAccountId: bank, note: "" }).catch((e) => e);
       expect(err).toBeInstanceOf(MoneyRuleError);
-      expect(err.message).toBe("That's more than the 200.00 still owed");
+      expect(err.message).toBe("That's more than is still owed");
       expect(await bal(bank)).toBe(1100);
       expect(await a.list("receivablePayments")).toHaveLength(1);
     });
@@ -380,7 +380,9 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
     it("refuses an amount below what has been received", async () => {
       const r = await lend();
       await recordPayment(a, r.id, { date: "2026-12-11", amount: 100, note: "" });
-      await expect(updateReceivable(a, r.id, { amount: 50 })).rejects.toBeInstanceOf(MoneyRuleError);
+      await expect(updateReceivable(a, r.id, { amount: 50 })).rejects.toThrow(
+      "The amount can't go below what has already been received",
+    );
     });
     it("settles when the new amount equals what was received, and reopens when raised", async () => {
       const r = await lend();

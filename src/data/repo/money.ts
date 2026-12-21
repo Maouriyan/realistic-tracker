@@ -253,7 +253,7 @@ export async function updateReceivable(
     const payments = await paymentsOf(tx, id);
     const received = round2(payments.reduce((s, p) => s + p.amount, 0));
     if (amount < received) {
-      throw new MoneyRuleError(`${received.toFixed(2)} has already been received — the amount can't go below that`);
+      throw new MoneyRuleError("The amount can't go below what has already been received");
     }
     const at = now();
     const next: Row<"receivables"> = {
@@ -323,7 +323,7 @@ export async function recordPayment(
     if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
     const payments = await paymentsOf(tx, receivableId);
     const left = outstanding(r, payments);
-    if (amount > left) throw new MoneyRuleError(`That's more than the ${left.toFixed(2)} still owed`);
+    if (amount > left) throw new MoneyRuleError("That's more than is still owed");
     const at = now();
     const row: Row<"receivablePayments"> = {
       id: uuid(), receivableId, date: input.date, amount, toAccountId: input.toAccountId ?? null,
