@@ -24,8 +24,10 @@ const throughFile = (s: Snapshot) => {
 const SETUP_TABLES: TableName[] = ["categories", "habits", "metrics", "moneyCategories", "weeklyTaskGroups"];
 /** Grid-derived tables have no timestamps in the file at all. */
 const GRID = new Set<TableName>(["timeSlots", "habitLogs", "moods", "metricLogs", "dailyBalances", "journal"]);
-/** Tables whose sheet carries an updatedAt (Preferences, Transactions, Owed to me, Weekly tasks, _meta mappings). */
-const HAS_UPDATED_AT = new Set<TableName>(["settings", "transactions", "receivables", "weeklyTasks", "importMappings"]);
+/** Tables whose sheet carries an updatedAt (Preferences, Setup, Accounts, Transactions, Owed to me, Weekly tasks, _meta mappings). */
+const HAS_UPDATED_AT = new Set<TableName>([
+  "settings", ...SETUP_TABLES, "accounts", "transactions", "receivables", "weeklyTasks", "importMappings",
+]);
 
 /** The comparable form of a row: ids and every user field, minus what the file cannot carry. */
 function comparable(table: TableName, r: Record<string, unknown>) {
@@ -132,14 +134,17 @@ describe("backup export → parse", () => {
     }
   });
 
-  it("every parsed row is schema-valid once Task 16 stamps the empty updatedAt", async () => {
-    const { snapshot } = throughFile(fixture);
-    const stamped = Object.fromEntries(
-      TABLES.map((t) => [t, (snapshot[t] as { updatedAt: string }[]).map((r) => ({ ...r, updatedAt: r.updatedAt || stamp.updatedAt }))]),
-    ) as unknown as Snapshot;
+  it("every parsed row is schema-valid as it comes out, and rows the file has no stamp for get exportedAt", async () => {
+    const exportedAt = new Date("2026-12-23T01:02:03.004Z");
+    const bytes = XLSX.write(exportWorkbook(fixture, exportedAt), { type: "array", bookType: "xlsx" });
+    const { snapshot } = parseWorkbook(XLSX.read(bytes, { type: "array", cellDates: true }));
     const b = createMemoryAdapter();
     await b.open();
-    await expect(b.replaceAll(stamped)).resolves.not.toThrow();
+    await expect(b.replaceAll(snapshot)).resolves.not.toThrow();
+    for (const t of TABLES) {
+      if (HAS_UPDATED_AT.has(t) || t === "importRules") continue;
+      for (const r of snapshot[t] as { updatedAt: string }[]) expect(r.updatedAt, t).toBe(exportedAt.toISOString());
+    }
   });
 
   it("keeps the order of import rules and the sort orders of setup lists", () => {

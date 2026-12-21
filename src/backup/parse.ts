@@ -25,13 +25,15 @@ export type ParseResult = {
  * Reads a backup workbook (see docs/backup-format.md) into a Snapshot. Pass a workbook read with
  * `XLSX.read(data, { type: "array", cellDates: true })`.
  *
- * The snapshot is PRE-PERSIST and must not be written as-is. A row whose sheet has no `updatedAt`
- * column, or whose cell is blank, gets `updatedAt = ""`, which the table schemas reject. Task 16's
- * merge / replace must stamp a real timestamp on every `""` row (an empty `updatedAt` means
- * "incoming wins") before any put or replaceAll. Every other field is already schema-valid.
+ * Every row comes out schema-valid and stamped. A row whose sheet has no `updatedAt` column, or
+ * whose cell is blank, gets the file's `_meta` `exportedAt` as its `updatedAt`: the row is taken to
+ * be as new as the file, so a merge keeps any edit made here after the export (merge only lets a
+ * strictly newer row win). When exportedAt is missing or invalid, the parse time stands in for it
+ * (and the bad value is reported as an issue on _meta).
  *
- * `createdAt` is not exported for most tables; it is set to `updatedAt || exportedAt`. Rows with a
- * problem are left out of the snapshot and listed in `errors`; nothing throws for bad data.
+ * `createdAt` is not exported for most tables; it is set to the row's own `updatedAt` cell, or to
+ * exportedAt when that is blank. Rows with a problem are left out of the snapshot and listed in
+ * `errors`; nothing throws for bad data.
  */
 export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
   const ctx: Ctx = { issues: [], dayFirst: true, number: numberFormat("en-US") };
@@ -59,7 +61,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
   function add<T extends TableName>(table: T, rec: Rec | null, row: Row<T>, natural = false): boolean {
     if (rec?.bad) return false;
     try {
-      validateRow(table, { ...row, updatedAt: row.updatedAt || row.createdAt });
+      validateRow(table, row);
     } catch (e) {
       if (!(e instanceof ValidationError)) throw e;
       ctx.issues.push({ sheet: rec?.sheet ?? "_meta", row: rec?.n ?? 1, message: e.issues.join("; ") });
@@ -80,12 +82,13 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     return true;
   }
 
+  /** Stamps for a row whose sheet has an updatedAt column; a blank cell means "as new as the file". */
   const stamps = (rec: Rec) => {
-    const updatedAt = rec.moment("updatedAt");
-    return { createdAt: updatedAt || exportedAt, updatedAt };
+    const updatedAt = rec.moment("updatedAt") || exportedAt;
+    return { createdAt: updatedAt, updatedAt };
   };
-  /** Stamps for rows whose sheet has no updatedAt column. */
-  const noStamps = { createdAt: exportedAt, updatedAt: "" };
+  /** Stamps for rows whose sheet has no updatedAt column: the export moment. */
+  const noStamps = { createdAt: exportedAt, updatedAt: exportedAt };
 
   // ---- label → id, with creation of unknown labels ----
   type LabelTable = "categories" | "habits" | "metrics" | "moneyCategories" | "weeklyTaskGroups" | "accounts";
@@ -132,7 +135,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
       make: (sortOrder: number) => {
         const label = rec.text("Label");
         if (!label) rec.problem("Label", "Label is required");
-        const common = { id: rec.text("id") || uuid(), label, sortOrder, archived: rec.bool("Archived"), createdAt: rec.moment("Created") || exportedAt, updatedAt: "" };
+        const common = { id: rec.text("id") || uuid(), label, sortOrder, archived: rec.bool("Archived"), createdAt: rec.moment("Created") || exportedAt, updatedAt: rec.moment("updatedAt") || exportedAt };
         const color = rec.text("Color") || colorFor(table);
         switch (table) {
           case "categories": return { ...common, color, countsAsSleep: rec.bool("Counts as sleep") };
@@ -165,7 +168,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
         if (!name) rec.problem("Name", "Name is required");
         return {
           id: rec.text("id") || uuid(), name, kind: rec.pick("Kind", ACCOUNT_KINDS, "bank") ?? "bank", balance: rec.num("Balance") ?? 0,
-          sortOrder, archived: rec.bool("Archived"), ...noStamps,
+          sortOrder, archived: rec.bool("Archived"), ...stamps(rec),
         };
       },
     })),
@@ -408,7 +411,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     if (rec.bad || !row.source) continue;
     const targetId = resolve(row.source === "calendar" ? "categories" : "moneyCategories", row.target);
     const createdAt = Number.isNaN(exportedMs) ? exportedAt : new Date(exportedMs - (rules.length - 1 - row.rank)).toISOString();
-    add("importRules", rec, { id: row.id, source: row.source, match: row.match, targetId, createdAt, updatedAt: "" });
+    add("importRules", rec, { id: row.id, source: row.source, match: row.match, targetId, createdAt, updatedAt: exportedAt });
   }
 
   // ---- Preferences ----
@@ -417,7 +420,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     add("settings", pref.get("locale") ?? prefRows[0], {
       id: "settings",
       createdAt: prefMoment("createdAt") || exportedAt,
-      updatedAt: prefMoment("updatedAt"),
+      updatedAt: prefMoment("updatedAt") || exportedAt,
       appName: prefText("appName") || "Realistic Tracker",
       currency: prefText("currency") || defaults.currency,
       locale: prefText("locale") || defaults.locale,
@@ -449,13 +452,13 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     const json = parseJson(mappingsText, rec, ctx);
     if (Array.isArray(json)) {
       for (const m of json as { id?: string; updatedAt?: string; bankName: string; mapping: unknown }[]) {
-        const updatedAt = m.updatedAt ? normalizeMoment(m.updatedAt) : "";
+        const updatedAt = m.updatedAt ? normalizeMoment(m.updatedAt) : exportedAt;
         if (updatedAt === null) {
           ctx.issues.push({ sheet: rec.sheet, row: rec.n, column: "Value", message: `importMappings updatedAt ${MOMENT_HINT}` });
           continue;
         }
         add("importMappings", rec, {
-          id: m.id || uuid(), createdAt: updatedAt || exportedAt, updatedAt, bankName: m.bankName, mapping: m.mapping,
+          id: m.id || uuid(), createdAt: updatedAt, updatedAt, bankName: m.bankName, mapping: m.mapping,
         });
       }
     } else if (json !== undefined) rec.problem("Value", "importMappings must be a JSON array");

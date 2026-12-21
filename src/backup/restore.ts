@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import type { StorageAdapter } from "@/data/adapter";
-import { TABLES, emptySnapshot, type Snapshot, type TableName } from "@/data/schema";
+import { emptySnapshot, type Snapshot } from "@/data/schema";
 import { duplicateLabelIssues, merge, type MergeSummary } from "./merge";
 import { parseWorkbook, type ParseResult, type RestoreIssue } from "./parse";
 
@@ -30,21 +30,10 @@ async function readBytes(file: File): Promise<Uint8Array> {
   });
 }
 
-/** Every row the parser left without a timestamp gets the apply time. */
-function stamp(snapshot: Snapshot, now: string): Snapshot {
-  const out = emptySnapshot() as Record<TableName, unknown[]>;
-  for (const t of TABLES) {
-    out[t] = (snapshot[t] as { createdAt: string; updatedAt: string }[]).map((r) =>
-      r.createdAt && r.updatedAt ? r : { ...r, createdAt: r.createdAt || now, updatedAt: r.updatedAt || now },
-    );
-  }
-  return out as unknown as Snapshot;
-}
-
 /**
  * Reads a backup file and works out what restoring it would do. Nothing is written until
- * `apply()`, which stamps timestamp-less rows with the apply time (after merge has picked
- * winners, since an empty `updatedAt` means "incoming wins") and replaces everything in one call.
+ * `apply()`, which replaces everything in one call. Every row arrives stamped: the parser gives a
+ * row with no `updatedAt` the file's exportedAt, and Replace keeps those stamps.
  */
 export async function prepareRestore(a: StorageAdapter, file: File, mode: RestoreMode): Promise<RestorePlan> {
   const bytes = await readBytes(file);
@@ -74,7 +63,7 @@ export async function prepareRestore(a: StorageAdapter, file: File, mode: Restor
     ok: true,
     summary,
     created: parsed.created,
-    apply: () => a.replaceAll(stamp(mode === "merge" ? result : incoming, new Date().toISOString())),
+    apply: () => a.replaceAll(mode === "merge" ? result : incoming),
   };
 }
 

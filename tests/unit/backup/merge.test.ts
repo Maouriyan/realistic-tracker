@@ -35,12 +35,13 @@ describe("merge", () => {
     expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1 });
   });
 
-  it("incoming empty updatedAt wins", () => {
-    const { result } = merge(
+  it("an incoming row as old as the current one does not win (a tie keeps what is here)", () => {
+    const { result, summary } = merge(
       snap({ journal: [journal("2026-03-01", "mine", NEW)] }),
-      snap({ journal: [journal("2026-03-01", "typed in Excel", "")] }),
+      snap({ journal: [journal("2026-03-01", "from the file", NEW)] }),
     );
-    expect(result.journal[0].text).toBe("typed in Excel");
+    expect(result.journal[0].text).toBe("mine");
+    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1 });
   });
 
   it("current-only rows kept", () => {
@@ -147,13 +148,13 @@ describe("merge", () => {
     // Device B renamed id1 "Water" to "Hydrate" and added a fresh "Water" (id2).
     const { result } = merge(
       snap({ habits: [habit("id1", "Water")] }),
-      snap({ habits: [habit("id1", "Hydrate", ""), habit("id2", "Water", "")] }),
+      snap({ habits: [habit("id1", "Hydrate", NEW), habit("id2", "Water", NEW)] }),
     );
     expect(result.habits.map((h) => [h.id, h.label]).sort()).toEqual([["id1", "Hydrate"], ["id2", "Water"]]);
   });
 
   it("the same rename-then-recreate case for accounts, with transfers keeping two accounts", () => {
-    const base = { createdAt: OLD, updatedAt: "" };
+    const base = { createdAt: OLD, updatedAt: NEW };
     const account = (id: string, name: string): Row<"accounts"> => ({ id, name, kind: "bank", balance: 0, sortOrder: 0, archived: false, ...base });
     const { result } = merge(
       snap({ accounts: [{ ...account("id1", "Bank"), updatedAt: OLD }] }),
@@ -174,7 +175,7 @@ describe("duplicateLabelIssues", () => {
   it("names the table and label when a merge would give two of the same", () => {
     const { result } = merge(
       snap({ habits: [habit("id1", "Water"), habit("id2", "Hydrate")] }),
-      snap({ habits: [habit("id1", "Hydrate", "")] }),
+      snap({ habits: [habit("id1", "Hydrate", NEW)] }),
     );
     expect(duplicateLabelIssues(result)).toEqual([
       "Merging would give two habits called “Hydrate”. Rename one in the backup or here, then try again.",
@@ -183,5 +184,54 @@ describe("duplicateLabelIssues", () => {
 
   it("finds nothing in a clean snapshot", () => {
     expect(duplicateLabelIssues(snap({ habits: [habit("a", "A"), habit("b", "B")] }))).toEqual([]);
+  });
+});
+
+describe("merge settles account balances", () => {
+  const account = (balance: number, updatedAt: string): Row<"accounts"> => ({
+    id: "a1", name: "Bank", kind: "bank", balance, sortOrder: 0, archived: false, createdAt: OLD, updatedAt,
+  });
+  const tx = (id: string, amount: number, updatedAt = MID): Row<"transactions"> => ({
+    id, date: "2026-03-01", amount, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: "a1",
+    toAccountId: null, note: "", importBatchId: null, importHash: null, createdAt: updatedAt, updatedAt,
+  });
+
+  it("current row wins: its balance plus the backup-only rows, logged once as a merge", () => {
+    const { result, summary } = merge(
+      snap({ accounts: [account(900, NEW)], transactions: [tx("t-mine", 100)] }),
+      snap({ accounts: [account(950, MID)], transactions: [tx("t-theirs", 50)] }),
+      "2027-01-01T00:00:00.000Z",
+    );
+    expect(result.accounts[0]).toMatchObject({ balance: 850, updatedAt: "2027-01-01T00:00:00.000Z" });
+    expect(result.accountLogs).toEqual([
+      expect.objectContaining({ accountId: "a1", action: "merge", previousBalance: 900, balance: 850, at: "2027-01-01T00:00:00.000Z" }),
+    ]);
+    expect(summary.accounts).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(summary.accountLogs.added).toBe(1);
+  });
+
+  it("a money row both sides have with different amounts adds nothing: winner's row, winner's balance", () => {
+    const { result } = merge(
+      snap({ accounts: [account(880, NEW)], transactions: [tx("t1", 120, NEW)] }),
+      snap({ accounts: [account(900, MID)], transactions: [tx("t1", 100, MID)] }),
+    );
+    expect(result.transactions[0].amount).toBe(120);
+    expect(result.accounts[0].balance).toBe(880);
+    expect(result.accountLogs).toEqual([]);
+  });
+
+  it("an account only one side has keeps its own balance", () => {
+    const other = { ...account(10, MID), id: "a2", name: "Wallet" };
+    const { result } = merge(snap({}), snap({ accounts: [other], transactions: [{ ...tx("t1", 5), accountId: "a2" }] }));
+    expect(result.accounts[0].balance).toBe(10);
+    expect(result.accountLogs).toEqual([]);
+  });
+
+  it("a money row pointing at an account neither side has is skipped, not thrown on", () => {
+    const { result } = merge(
+      snap({ accounts: [account(100, NEW)] }),
+      snap({ accounts: [account(100, MID)], transactions: [{ ...tx("t1", 5), accountId: "gone" }] }),
+    );
+    expect(result.accounts[0].balance).toBe(100);
   });
 });

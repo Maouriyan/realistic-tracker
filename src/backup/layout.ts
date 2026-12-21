@@ -32,10 +32,10 @@ export const SHEETS = [
     name: "Setup",
     columns: [
       "Type", "Label", "Color", "Kind", "Target", "Unit", "Decimals", "Monthly budget",
-      "Counts as sleep", "Archived", "Order", "Created", "id",
+      "Counts as sleep", "Archived", "Order", "Created", "id", "updatedAt",
     ],
   },
-  { name: "Accounts", columns: ["Name", "Kind", "Balance", "Archived", "Order", "id"] },
+  { name: "Accounts", columns: ["Name", "Kind", "Balance", "Archived", "Order", "id", "updatedAt"] },
   { name: "Hours", columns: ["Date", ...HALF_HOUR_COLUMNS] },
   { name: "Habits", columns: ["Date"], dynamic: "habits" },
   { name: "Daily", columns: ["Date", "Mood", "Balance"], dynamic: "metrics" },

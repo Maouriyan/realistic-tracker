@@ -69,19 +69,17 @@ describe("prepareRestore", () => {
     expect((await target.get("settings", "settings"))?.onboarded).toBe(true);
   });
 
-  it("a stamped restore passes validation in both modes: no empty timestamps remain", async () => {
+  it("a restore passes validation in both modes: rows keep their own stamps, or the file's exportedAt", async () => {
     const source = await seeded();
-    const file = await backupOf(source);
+    const snap = await source.snapshot();
+    const exportedAt = new Date("2026-12-22T10:00:00.000Z");
+    const file = fileOf(toBytes(exportWorkbook(snap, exportedAt)));
     for (const mode of ["replace", "merge"] as const) {
-      // merging into an empty app takes every row from the file, so each timestamp-less row is stamped
       const target = mode === "replace" ? await seeded() : createMemoryAdapter();
       await target.open();
-      const replaceAll = vi.spyOn(target, "replaceAll");
       const plan = await prepareRestore(target, file, mode);
       if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
-      const before = Date.now();
       await plan.apply(); // the memory adapter validates every row
-      expect(replaceAll).toHaveBeenCalledTimes(1);
       const after = await target.snapshot();
       for (const t of TABLES) {
         for (const r of after[t] as { createdAt: string; updatedAt: string }[]) {
@@ -89,10 +87,9 @@ describe("prepareRestore", () => {
           expect(r.updatedAt).not.toBe("");
         }
       }
-      // setup rows came without updatedAt: they were stamped at apply time
-      const habits = await target.list("habits");
-      expect(habits.length).toBeGreaterThan(0);
-      for (const h of habits) expect(Date.parse(h.updatedAt)).toBeGreaterThanOrEqual(before);
+      // setup rows carry their own updatedAt; grid rows (moods) have none in the file and take exportedAt
+      expect((await target.list("habits")).map((h) => h.updatedAt).sort()).toEqual(snap.habits.map((h) => h.updatedAt).sort());
+      expect((await target.list("moods")).map((m) => m.updatedAt)).toEqual([exportedAt.toISOString()]);
     }
   });
 
@@ -117,7 +114,7 @@ describe("prepareRestore", () => {
     const snap = await target.snapshot();
     const file = fileOf(toBytes(exportWorkbook({
       ...snap,
-      habits: [{ ...first, label: second.label }],
+      habits: [{ ...first, label: second.label, updatedAt: "2099-01-01T00:00:00.000Z" }],
       habitLogs: [],
     })));
     const replaceAll = vi.spyOn(target, "replaceAll");

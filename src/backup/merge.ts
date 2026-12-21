@@ -1,5 +1,6 @@
-import { habitLogId, metricLogId, slotId } from "@/data/ids";
-import { TABLES, emptySnapshot, type Snapshot, type TableName } from "@/data/schema";
+import { habitLogId, metricLogId, slotId, uuid } from "@/data/ids";
+import { TABLES, emptySnapshot, type AccountKind, type Row, type Snapshot, type TableName } from "@/data/schema";
+import { balanceDeltas, flowDelta, round2, type BalanceDelta } from "@/domain/money";
 import type { DateStr } from "@/lib/dates";
 
 export type MergeCounts = { added: number; updated: number; unchanged: number };
@@ -91,13 +92,91 @@ function remapIncoming(current: Snapshot, incoming: Snapshot): Snapshot {
   return out;
 }
 
+/** Money rows that move account balances, as the deltas the app applied when they were written. */
+function moneyDeltas(
+  rows: Pick<Snapshot, "transactions" | "receivables" | "receivablePayments">,
+  kinds: Map<string, AccountKind>,
+): BalanceDelta[] {
+  const known = (id: string | null) => (id && kinds.has(id) ? id : null);
+  const flow = (accountId: string | null, direction: "out" | "in", amount: number): BalanceDelta[] => {
+    const id = known(accountId);
+    return id ? [{ accountId: id, delta: flowDelta(kinds.get(id)!, direction, amount) }] : [];
+  };
+  return [
+    ...rows.transactions.flatMap((t) =>
+      balanceDeltas({ ...t, accountId: known(t.accountId), toAccountId: known(t.toAccountId) }, kinds),
+    ),
+    // lending moves money out of the "paid from" account; a payment moves it into the "into" account
+    ...rows.receivables.flatMap((r) => flow(r.fromAccountId, "out", r.amount)),
+    ...rows.receivablePayments.flatMap((p) => flow(p.toAccountId, "in", p.amount)),
+  ];
+}
+
+function sumByAccount(deltas: BalanceDelta[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const d of deltas) out.set(d.accountId, round2((out.get(d.accountId) ?? 0) + d.delta));
+  return out;
+}
+
+/** The rows of each money table on side `a` whose id side `b` doesn't have. */
+function onlyOn(a: Snapshot, b: Snapshot): Pick<Snapshot, "transactions" | "receivables" | "receivablePayments"> {
+  const not = <T extends { id: string }>(rows: T[], other: { id: string }[]) => {
+    const ids = new Set(other.map((r) => r.id));
+    return rows.filter((r) => !ids.has(r.id));
+  };
+  return {
+    transactions: not(a.transactions, b.transactions),
+    receivables: not(a.receivables, b.receivables),
+    receivablePayments: not(a.receivablePayments, b.receivablePayments),
+  };
+}
+
+/**
+ * Keeps each account's balance in step with the merged money rows. A stored balance already
+ * includes every money row on its own side, so for an account both sides have:
+ * - the current row wins: its balance + the deltas of money rows only the backup has;
+ * - the backup's row wins: its balance + the deltas of money rows only this browser has.
+ * A money row both sides have (even with a different amount) adds nothing: the winning row and the
+ * winning balance are taken as they are. Each account whose balance here changes gets one "merge" log.
+ */
+function settleBalances(current: Snapshot, incoming: Snapshot, result: Snapshot, now: string): Row<"accountLogs">[] {
+  const kinds = new Map(result.accounts.map((a) => [a.id, a.kind] as const));
+  const onlyIncoming = sumByAccount(moneyDeltas(onlyOn(incoming, current), kinds));
+  const onlyCurrent = sumByAccount(moneyDeltas(onlyOn(current, incoming), kinds));
+  const theirs = new Map(incoming.accounts.map((a) => [a.id, a] as const));
+  const logs: Row<"accountLogs">[] = [];
+  for (const mine of current.accounts) {
+    const other = theirs.get(mine.id);
+    if (!other) continue;
+    const incomingWins = other.updatedAt > mine.updatedAt;
+    const base = incomingWins ? other.balance : mine.balance;
+    const balance = round2(base + ((incomingWins ? onlyCurrent : onlyIncoming).get(mine.id) ?? 0));
+    const at = result.accounts.findIndex((a) => a.id === mine.id);
+    if (balance !== result.accounts[at].balance) result.accounts[at] = { ...result.accounts[at], balance, updatedAt: now };
+    if (balance !== mine.balance) {
+      logs.push({
+        id: uuid(), accountId: mine.id, at: now, action: "merge", balance, previousBalance: mine.balance,
+        createdAt: now, updatedAt: now,
+      });
+    }
+  }
+  return logs;
+}
+
 /**
  * Combines the current data with a backup. Rows match by id; a setup item or account also matches
- * by label (trimmed, case-insensitive). When both sides have a row, the incoming one wins if its
- * `updatedAt` is empty or newer. Rows only on the current side are kept. Balances come with the
- * winning Accounts row; transactions are not re-applied.
+ * by label (trimmed, case-insensitive). When both sides have a row, the incoming one wins only if
+ * its `updatedAt` is strictly newer (the parser gives rows the file has no stamp for its
+ * exportedAt, so an edit made here after the export survives). Rows only on the current side are
+ * kept. Account balances are then settled against the merged transactions and payments (see
+ * settleBalances), with one "merge" account log per account whose balance changed. `now` stamps
+ * those changes.
  */
-export function merge(current: Snapshot, incoming: Snapshot): { result: Snapshot; summary: MergeSummary } {
+export function merge(
+  current: Snapshot,
+  incoming: Snapshot,
+  now: string = new Date().toISOString(),
+): { result: Snapshot; summary: MergeSummary } {
   // The data is being used, so a restored settings row is never "not onboarded".
   const settled: Snapshot = { ...incoming, settings: incoming.settings.map((s) => ({ ...s, onboarded: true })) };
   const source = remapIncoming(current, settled);
@@ -117,8 +196,7 @@ export function merge(current: Snapshot, incoming: Snapshot): { result: Snapshot
         continue;
       }
       const cur = rows[at];
-      const incomingWins = !inc.updatedAt || inc.updatedAt > cur.updatedAt;
-      if (incomingWins && contentKey(inc) !== contentKey(cur)) {
+      if (inc.updatedAt > cur.updatedAt && contentKey(inc) !== contentKey(cur)) {
         rows[at] = inc;
         counts.updated++;
       } else counts.unchanged++;
@@ -127,9 +205,22 @@ export function merge(current: Snapshot, incoming: Snapshot): { result: Snapshot
     summary[table] = counts;
   }
   result.settings = result.settings.map((s) => ({ ...s, onboarded: true }));
+
+  const logs = settleBalances(current, source, result, now);
+  result.accountLogs.push(...logs);
+  summary.accountLogs.added += logs.length;
+  // Recount accounts: one the table pass kept can still have had its balance settled.
+  const mine = new Map(current.accounts.map((a) => [a.id, a] as const));
+  const merged = new Map(result.accounts.map((a) => [a.id, a] as const));
+  summary.accounts = { added: 0, updated: 0, unchanged: 0 };
+  for (const inc of source.accounts) {
+    const cur = mine.get(inc.id);
+    if (!cur) summary.accounts.added++;
+    else if (contentKey(merged.get(inc.id)!) !== contentKey(cur)) summary.accounts.updated++;
+    else summary.accounts.unchanged++;
+  }
   return { result, summary };
 }
-
 
 const PLURALS: Record<SetupTable, string> = {
   categories: "categories", habits: "habits", metrics: "numbers", moneyCategories: "money categories",

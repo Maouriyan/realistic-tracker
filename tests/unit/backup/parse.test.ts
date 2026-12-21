@@ -69,7 +69,7 @@ describe("parseWorkbook leniency", () => {
     });
     const { snapshot, errors, created } = parseWorkbook(wb);
     expect(errors).toEqual([]);
-    expect(snapshot.transactions[0]).toMatchObject({ amount: 40, date: "2026-12-21", type: "expense", updatedAt: "" });
+    expect(snapshot.transactions[0]).toMatchObject({ amount: 40, date: "2026-12-21", type: "expense", updatedAt: EXPORTED });
     expect(created).toEqual([{ table: "accounts", label: "Bank" }]);
   });
 
@@ -164,7 +164,7 @@ describe("parseWorkbook matching and creation", () => {
     expect(snapshot.moods[0].score).toBe(4);
   });
 
-  it("matches by id, links by label, and uses updatedAt '' when absent", () => {
+  it("matches by id, links by label, and uses the file's exportedAt when updatedAt is absent", () => {
     const wb = book({
       Setup: [SETUP, setupRow({ Type: "Money category", Label: "Groceries", Kind: "expense", Color: "#fff", Order: 0, id: "mc1" })],
       Accounts: [["Name", "Kind", "Balance", "id"], ["Bank", "bank", 10, "a1"]],
@@ -179,7 +179,7 @@ describe("parseWorkbook matching and creation", () => {
     expect(created).toEqual([]);
     const [t1, t2] = snapshot.transactions;
     expect(t1).toMatchObject({ id: "t1", moneyCategoryId: "mc1", accountId: "a1", updatedAt: "2026-12-21T08:00:00.123Z", createdAt: "2026-12-21T08:00:00.123Z" });
-    expect(t2).toMatchObject({ moneyCategoryId: "mc1", updatedAt: "", createdAt: EXPORTED });
+    expect(t2).toMatchObject({ moneyCategoryId: "mc1", updatedAt: EXPORTED, createdAt: EXPORTED });
     expect(t2.id).not.toBe("t1");
   });
 
@@ -291,6 +291,26 @@ describe("fix round 1: timestamps", () => {
     ]);
     expect(errors[2].message).toContain("lastBackupAt");
     expect(snapshot.settings).toEqual([]); // the unreadable timestamp stops the row; the other field was fine
+  });
+
+  it("Setup and Accounts carry updatedAt exactly; a blank one is the file's exportedAt", () => {
+    const at = "2026-12-21T08:00:00.123Z";
+    const wb = book({
+      Setup: [SETUP, setupRow({ Type: "Habit", Label: "Run", Kind: "build", Target: 1, updatedAt: at }), setupRow({ Type: "Habit", Label: "Read", Kind: "build", Target: 1 })],
+      Accounts: [header("Accounts"), ["Bank", "bank", 10, null, 0, "a1", at], ["Wallet", "cash", 5, null, 1, "a2", null]],
+    });
+    const { snapshot, errors } = parseWorkbook(wb);
+    expect(errors).toEqual([]);
+    expect(snapshot.habits.map((h) => [h.label, h.updatedAt])).toEqual([["Run", at], ["Read", EXPORTED]]);
+    expect(snapshot.accounts.map((x) => [x.name, x.updatedAt])).toEqual([["Bank", at], ["Wallet", EXPORTED]]);
+  });
+
+  it("rows with no stamp get the parse time when the file has no exportedAt", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Date", "Text"], ["2026-12-21", "x"]]), "Journal");
+    const before = Date.now();
+    const { snapshot } = parseWorkbook(wb);
+    expect(Date.parse(snapshot.journal[0].updatedAt)).toBeGreaterThanOrEqual(before);
   });
 
   it("an unreadable exportedAt is an issue on _meta, and the rest still parses", () => {

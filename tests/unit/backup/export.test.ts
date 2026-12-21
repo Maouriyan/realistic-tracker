@@ -269,6 +269,20 @@ describe("backup export", () => {
     expect(header(wb, "Transactions").slice(-4)).toEqual(["Import hash", "Import batch", "id", "updatedAt"]);
   });
 
+  it("Setup and Accounts end with id, updatedAt; updatedAt is the stored ISO text", async () => {
+    const habit = await createItem(a, "habits", { label: "Run", kind: "build", target: 1, unit: null });
+    await a.put("habits", { ...habit, updatedAt: "2026-12-21T08:00:00.123Z" });
+    await a.put("accounts", {
+      id: "a1", name: "Bank", kind: "bank", balance: 5, sortOrder: 0, archived: false,
+      createdAt: stamp.createdAt, updatedAt: "2026-12-21T09:30:00.456Z",
+    });
+    const wb = roundTrip(exportWorkbook(await a.snapshot()));
+    expect(header(wb, "Setup").slice(-2)).toEqual(["id", "updatedAt"]);
+    expect(header(wb, "Accounts").slice(-2)).toEqual(["id", "updatedAt"]);
+    expect(rows(wb, "Setup").find((r) => r.id === habit.id)!.updatedAt).toBe("2026-12-21T08:00:00.123Z");
+    expect(rows(wb, "Accounts")[0]).toMatchObject({ id: "a1", updatedAt: "2026-12-21T09:30:00.456Z" });
+  });
+
   it("Owed to me writes Archived after Settled", async () => {
     const r = await lendMoney(a, { who: "Sam", reason: "x", amount: 5, date: "2026-12-10" });
     await a.put("receivables", { ...r, archived: true });

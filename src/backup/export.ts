@@ -57,27 +57,27 @@ function preferences(s: Snapshot): Line[] {
 
 function setup(s: Snapshot): Line[] {
   const rows: Line[] = [];
-  // Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, Created, id
+  // Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, Created, id, updatedAt
   for (const c of [...s.categories].sort(bySort)) {
-    rows.push(["Time category", c.label, c.color, null, null, null, null, null, yes(c.countsAsSleep), yes(c.archived), c.sortOrder, c.createdAt, c.id]);
+    rows.push(["Time category", c.label, c.color, null, null, null, null, null, yes(c.countsAsSleep), yes(c.archived), c.sortOrder, c.createdAt, c.id, momentCell(c.updatedAt)]);
   }
   for (const h of [...s.habits].sort(bySort)) {
-    rows.push(["Habit", h.label, null, h.kind, h.target, text(h.unit), null, null, null, yes(h.archived), h.sortOrder, h.createdAt, h.id]);
+    rows.push(["Habit", h.label, null, h.kind, h.target, text(h.unit), null, null, null, yes(h.archived), h.sortOrder, h.createdAt, h.id, momentCell(h.updatedAt)]);
   }
   for (const m of [...s.metrics].sort(bySort)) {
-    rows.push(["Metric", m.label, null, null, null, text(m.unit), m.decimals, null, null, yes(m.archived), m.sortOrder, m.createdAt, m.id]);
+    rows.push(["Metric", m.label, null, null, null, text(m.unit), m.decimals, null, null, yes(m.archived), m.sortOrder, m.createdAt, m.id, momentCell(m.updatedAt)]);
   }
   for (const m of [...s.moneyCategories].sort(bySort)) {
-    rows.push(["Money category", m.label, m.color, m.kind, null, null, null, m.monthlyBudget, null, yes(m.archived), m.sortOrder, m.createdAt, m.id]);
+    rows.push(["Money category", m.label, m.color, m.kind, null, null, null, m.monthlyBudget, null, yes(m.archived), m.sortOrder, m.createdAt, m.id, momentCell(m.updatedAt)]);
   }
   for (const g of [...s.weeklyTaskGroups].sort(bySort)) {
-    rows.push(["Weekly group", g.label, g.color, null, null, null, null, null, null, yes(g.archived), g.sortOrder, g.createdAt, g.id]);
+    rows.push(["Weekly group", g.label, g.color, null, null, null, null, null, null, yes(g.archived), g.sortOrder, g.createdAt, g.id, momentCell(g.updatedAt)]);
   }
   return rows;
 }
 
 function accounts(s: Snapshot): Line[] {
-  return [...s.accounts].sort(bySort).map((a) => [a.name, a.kind, a.balance, yes(a.archived), a.sortOrder, a.id]);
+  return [...s.accounts].sort(bySort).map((a) => [a.name, a.kind, a.balance, yes(a.archived), a.sortOrder, a.id, momentCell(a.updatedAt)]);
 }
 
 function hours(s: Snapshot): Line[] {

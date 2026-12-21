@@ -7,6 +7,7 @@ import { Panel, RangePicker } from "./shared";
 
 const ACTION_LABEL: Record<AccountLogAction, string> = {
   created: "Created", updated: "Updated", reconciled: "Reconciled", transaction: "Transaction",
+  merge: "Backup merged", "import adjustment": "Import kept balance",
 };
 
 export function AccountHistory({ range, onRange }: { range: DateRange; onRange: (r: DateRange) => void }) {
