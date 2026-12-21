@@ -107,14 +107,15 @@ export async function addTransaction(a: StorageAdapter, draft: TxDraft): Promise
   return a.transaction(TX_TABLES, async (tx) => {
     const at = now();
     // `reimbursable` is owned by markReimbursable, which creates the receivable it depends on.
-    const row = { ...draft, reimbursable: false, id: uuid(), createdAt: at, updatedAt: at };
+    const row = { ...draft, amount: round2(draft.amount), reimbursable: false, id: uuid(), createdAt: at, updatedAt: at };
     await tx.put("transactions", row);
     await applyDeltas(tx, balanceDeltas(row, await kindsOf(tx)));
     return row;
   });
 }
 
-export async function updateTransaction(a: StorageAdapter, id: string, draft: TxDraft): Promise<Row<"transactions">> {
+export async function updateTransaction(a: StorageAdapter, id: string, input: TxDraft): Promise<Row<"transactions">> {
+  const draft = { ...input, amount: round2(input.amount) };
   return a.transaction(TX_TABLES, async (tx) => {
     const old = await tx.get("transactions", id);
     if (!old) throw new MoneyRuleError("That transaction no longer exists");
@@ -143,18 +144,33 @@ export async function updateTransaction(a: StorageAdapter, id: string, draft: Tx
   });
 }
 
-export async function deleteTransaction(a: StorageAdapter, id: string): Promise<Row<"transactions">> {
+export interface DeletedTransaction {
+  transaction: Row<"transactions">;
+  receivable: Row<"receivables"> | null;
+}
+
+export async function deleteTransaction(a: StorageAdapter, id: string): Promise<DeletedTransaction> {
   return a.transaction(TX_TABLES, async (tx) => {
     const old = await tx.get("transactions", id);
     if (!old) throw new MoneyRuleError("That transaction no longer exists");
-    const receivable = await linkedReceivable(tx, id);
+    const receivable = (await linkedReceivable(tx, id)) ?? null;
     if (receivable) {
       await assertNoPayments(tx, receivable.id);
       await tx.delete("receivables", receivable.id);
     }
     await tx.delete("transactions", id);
     await applyDeltas(tx, negate(balanceDeltas(old, await kindsOf(tx))));
-    return old;
+    return { transaction: old, receivable };
+  });
+}
+
+/** Undo of deleteTransaction: same ids and fields, balances re-applied. */
+export async function restoreTransaction(a: StorageAdapter, deleted: DeletedTransaction): Promise<Row<"transactions">> {
+  return a.transaction(TX_TABLES, async (tx) => {
+    await tx.put("transactions", deleted.transaction);
+    if (deleted.receivable) await tx.put("receivables", deleted.receivable);
+    await applyDeltas(tx, balanceDeltas(deleted.transaction, await kindsOf(tx)));
+    return deleted.transaction;
   });
 }
 
@@ -167,7 +183,7 @@ export async function lendMoney(
   return a.transaction(RECEIVABLE_TABLES, async (tx) => {
     const at = now();
     const row: Row<"receivables"> = {
-      id: uuid(), who: input.who, kind: "lent", reason: input.reason, amount: input.amount, date: input.date,
+      id: uuid(), who: input.who, kind: "lent", reason: input.reason, amount: round2(input.amount), date: input.date,
       dueDate: input.dueDate ?? null, fromAccountId: input.fromAccountId ?? null, transactionId: null,
       settledAt: null, archived: false, createdAt: at, updatedAt: at,
     };
@@ -222,17 +238,18 @@ export async function recordPayment(
   return a.transaction(RECEIVABLE_TABLES, async (tx) => {
     const r = await tx.get("receivables", receivableId);
     if (!r) throw new MoneyRuleError("That entry no longer exists");
-    if (!(input.amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
+    const amount = round2(input.amount);
+    if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
     const payments = await paymentsOf(tx, receivableId);
     const left = outstanding(r, payments);
-    if (input.amount > left) throw new MoneyRuleError(`That's more than the ${left.toFixed(2)} still owed`);
+    if (amount > left) throw new MoneyRuleError(`That's more than the ${left.toFixed(2)} still owed`);
     const at = now();
     const row: Row<"receivablePayments"> = {
-      id: uuid(), receivableId, date: input.date, amount: input.amount, toAccountId: input.toAccountId ?? null,
+      id: uuid(), receivableId, date: input.date, amount, toAccountId: input.toAccountId ?? null,
       note: input.note, createdAt: at, updatedAt: at,
     };
     await tx.put("receivablePayments", row);
-    if (round2(left - input.amount) === 0) await tx.put("receivables", { ...r, settledAt: at, updatedAt: at });
+    if (round2(left - amount) === 0) await tx.put("receivables", { ...r, settledAt: at, updatedAt: at });
     await applyDeltas(tx, await flow(tx, row.toAccountId, "in", row.amount));
     return row;
   });
@@ -271,5 +288,40 @@ export async function deleteReceivable(
     }
     await applyDeltas(tx, deltas);
     return { receivable: r, payments };
+  });
+}
+
+/** Undo of deletePayment: same id, account effect re-applied, settledAt re-set if now fully paid. */
+export async function restorePayment(a: StorageAdapter, payment: Row<"receivablePayments">): Promise<Row<"receivablePayments">> {
+  return a.transaction(RECEIVABLE_TABLES, async (tx) => {
+    const r = await tx.get("receivables", payment.receivableId);
+    if (!r) throw new MoneyRuleError("That entry no longer exists");
+    await tx.put("receivablePayments", payment);
+    const at = now();
+    if (!r.settledAt && outstanding(r, await paymentsOf(tx, r.id)) === 0) {
+      await tx.put("receivables", { ...r, settledAt: at, updatedAt: at });
+    }
+    await applyDeltas(tx, await flow(tx, payment.toAccountId, "in", payment.amount));
+    return payment;
+  });
+}
+
+/** Undo of deleteReceivable: same ids, account effects and the expense's reimbursable flag restored. */
+export async function restoreReceivable(
+  a: StorageAdapter,
+  deleted: { receivable: Row<"receivables">; payments: Row<"receivablePayments">[] },
+): Promise<Row<"receivables">> {
+  return a.transaction(RECEIVABLE_TABLES, async (tx) => {
+    const { receivable: r, payments } = deleted;
+    await tx.put("receivables", r);
+    await tx.putMany("receivablePayments", payments);
+    if (r.transactionId) {
+      const t = await tx.get("transactions", r.transactionId);
+      if (t) await tx.put("transactions", { ...t, reimbursable: true, updatedAt: now() });
+    }
+    const deltas = await flow(tx, r.fromAccountId, "out", r.amount);
+    for (const p of payments) deltas.push(...(await flow(tx, p.toAccountId, "in", p.amount)));
+    await applyDeltas(tx, deltas);
+    return r;
   });
 }

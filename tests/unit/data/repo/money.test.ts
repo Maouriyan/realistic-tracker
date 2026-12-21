@@ -3,6 +3,7 @@ import { createMemoryAdapter } from "@/data/memoryAdapter";
 import type { StorageAdapter } from "@/data/adapter";
 import {
   MoneyRuleError, addTransaction, createAccount, deletePayment, deleteReceivable, deleteTransaction,
+  restorePayment, restoreReceivable, restoreTransaction,
   lendMoney, markReimbursable, reconcileAccount, recordPayment, unmarkReimbursable, updateTransaction,
   type TxDraft,
 } from "@/data/repo/money";
@@ -107,7 +108,7 @@ describe("transactions", () => {
   it("delete restores balance and returns the row", async () => {
     const t = await addTransaction(a, draft());
     const gone = await deleteTransaction(a, t.id);
-    expect(gone.id).toBe(t.id);
+    expect(gone.transaction.id).toBe(t.id);
     expect(await bal(bank)).toBe(1000);
     expect(await a.get("transactions", t.id)).toBeUndefined();
   });
@@ -261,5 +262,82 @@ describe("reimbursable expenses", () => {
     await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: null, note: "" });
     await updateTransaction(a, t.id, draft({ amount: 120 }));
     expect((await a.get("receivables", r.id))!.settledAt).toBeNull();
+  });
+});
+
+describe("reverse paths", () => {
+  it("delete of a bank→card transfer restores both balances", async () => {
+    const t = await addTransaction(a, draft({ type: "transfer", accountId: bank, toAccountId: card, moneyCategoryId: null }));
+    await deleteTransaction(a, t.id);
+    expect(await bal(bank)).toBe(1000);
+    expect(await bal(card)).toBe(300);
+  });
+  it("update of a card expense moved to a bank account", async () => {
+    const t = await addTransaction(a, draft({ accountId: card }));
+    await updateTransaction(a, t.id, draft({ accountId: bank }));
+    expect(await bal(card)).toBe(300);
+    expect(await bal(bank)).toBe(900);
+  });
+  it("update of a transfer's toAccountId", async () => {
+    const t = await addTransaction(a, draft({ type: "transfer", accountId: bank, toAccountId: card, moneyCategoryId: null }));
+    await updateTransaction(a, t.id, draft({ type: "transfer", accountId: bank, toAccountId: sav, moneyCategoryId: null }));
+    expect(await bal(bank)).toBe(900);
+    expect(await bal(card)).toBe(300);
+    expect(await bal(sav)).toBe(600);
+  });
+});
+
+describe("undo round-trips", () => {
+  const state = async () => ({
+    accounts: (await a.list("accounts")).map((x) => [x.id, x.balance]),
+    txs: await a.list("transactions"),
+    receivables: await a.list("receivables"),
+    payments: await a.list("receivablePayments"),
+  });
+  it("deleteTransaction → restoreTransaction (with unpaid reimbursement)", async () => {
+    const t = await addTransaction(a, draft());
+    await markReimbursable(a, t.id, { who: "X" });
+    const before = await state();
+    await restoreTransaction(a, await deleteTransaction(a, t.id));
+    expect(await state()).toEqual(before);
+  });
+  it("deletePayment → restorePayment restores balance and settledAt", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10", fromAccountId: bank });
+    const p = await recordPayment(a, r.id, { date: "2026-12-12", amount: 300, toAccountId: sav, note: "" });
+    const before = await state();
+    expect(before.receivables[0].settledAt).not.toBeNull();
+    await restorePayment(a, await deletePayment(a, p.id));
+    const after = await state();
+    expect(after.accounts).toEqual(before.accounts);
+    expect(after.payments).toEqual(before.payments);
+    expect(after.receivables[0].settledAt).not.toBeNull();
+  });
+  it("deleteReceivable → restoreReceivable restores everything incl. reimbursable flag", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 40, toAccountId: sav, note: "" });
+    const l = await lendMoney(a, { who: "Sam", amount: 50, reason: "", date: "2026-12-10", fromAccountId: card });
+    const before = await state();
+    await restoreReceivable(a, await deleteReceivable(a, r.id));
+    await restoreReceivable(a, await deleteReceivable(a, l.id));
+    const after = await state();
+    expect(after.accounts).toEqual(before.accounts);
+    expect(after.receivables).toEqual(before.receivables.map((x) => ({ ...x })));
+    expect(after.payments).toEqual(before.payments);
+    expect(after.txs.map((x) => x.reimbursable)).toEqual([true]);
+  });
+});
+
+describe("amount rounding", () => {
+  it("stores amounts rounded to 2 decimals so stored == balance effect", async () => {
+    const t = await addTransaction(a, draft({ amount: 10.005 + 0.1 }));
+    expect(t.amount).toBe(10.1);
+    const l = await lendMoney(a, { who: "S", amount: 0.1 + 0.2, reason: "", date: "2026-12-10" });
+    expect(l.amount).toBe(0.3);
+    const p = await recordPayment(a, l.id, { date: "2026-12-11", amount: 0.1 + 0.2, toAccountId: null, note: "" });
+    expect(p.amount).toBe(0.3);
+    expect((await a.get("receivables", l.id))!.settledAt).not.toBeNull();
+    const u = await updateTransaction(a, t.id, draft({ amount: 0.1 + 0.2 }));
+    expect(u.amount).toBe(0.3);
   });
 });
