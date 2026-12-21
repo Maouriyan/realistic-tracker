@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAdapter, useFormatters, useSettings } from "@/data/hooks";
+import { useAdapter, useFormatters, useNumberParser, useSettings } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { updateSettings, type SettingsPatch } from "@/data/repo/setup";
 import { THEMES } from "@/data/schema";
@@ -26,7 +26,9 @@ export function Preferences() {
   const adapter = useAdapter();
   const settings = useSettings();
   const fmt = useFormatters();
+  const num = useNumberParser();
   const [localeError, setLocaleError] = useState<string | null>(null);
+  const [daysError, setDaysError] = useState<string | null>(null);
   const [locale, setLocale] = useState(settings?.locale ?? "");
   useEffect(() => setLocale(settings?.locale ?? ""), [settings?.locale]);
 
@@ -89,14 +91,17 @@ export function Preferences() {
       <div className="space-y-1.5">
         <Label htmlFor="pref-backup">Remind me to back up every (days)</Label>
         <Input
-          id="pref-backup" type="number" min={1} step={1} inputMode="numeric"
-          key={settings.backupReminderDays} defaultValue={settings.backupReminderDays}
+          id="pref-backup" type="text" inputMode="numeric" className="w-28"
+          aria-invalid={daysError ? true : undefined} aria-describedby={daysError ? "pref-backup-error" : undefined}
+          key={settings.backupReminderDays} defaultValue={num.toInput(settings.backupReminderDays)}
           onBlur={(e) => {
-            const n = Number(e.currentTarget.value);
-            if (!Number.isInteger(n) || n < 1) e.currentTarget.value = String(settings.backupReminderDays);
-            else if (n !== settings.backupReminderDays) save({ backupReminderDays: n });
+            const n = num.parse(e.currentTarget.value);
+            if (typeof n !== "number" || !Number.isInteger(n) || n < 1) return setDaysError("Enter a whole number of days, 1 or more");
+            setDaysError(null);
+            if (n !== settings.backupReminderDays) save({ backupReminderDays: n });
           }}
         />
+        {daysError && <p id="pref-backup-error" role="alert" className="text-sm text-destructive">{daysError}</p>}
       </div>
     </div>
   );

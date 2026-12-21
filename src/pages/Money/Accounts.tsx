@@ -8,13 +8,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAdapter, useFormatters, useRows } from "@/data/hooks";
+import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { reconcileAccount } from "@/data/repo/money";
 import { archiveItem, createItem, unarchiveItem } from "@/data/repo/setup";
 import { ACCOUNT_KINDS, type AccountKind, type Row } from "@/data/schema";
 import { totalsByKind } from "@/domain/money";
-import { parseDecimal } from "@/lib/parse";
 
 const ACCOUNT_KIND_LABEL: Record<AccountKind, string> = {
   bank: "Bank", cash: "Cash", savings: "Savings", credit_card: "Credit card",
@@ -90,6 +89,7 @@ export function Accounts() {
 
 function AddAccountForm({ onDone }: { onDone: () => void }) {
   const a = useAdapter();
+  const num = useNumberParser();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<AccountKind>("bank");
   const [balance, setBalance] = useState("");
@@ -97,8 +97,9 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = balance.trim() === "" ? 0 : parseDecimal(balance);
-    const problem = !name.trim() ? "Give the account a name" : value == null ? "Enter the balance as a number" : null;
+    const value = balance.trim() === "" ? 0 : num.parse(balance);
+    const problem =
+      !name.trim() ? "Give the account a name" : value == null ? `Enter the balance as a number, like ${num.example}` : null;
     setError(problem);
     if (problem || value == null) return;
     const saved = await runWrite("the account", async () => {
@@ -141,13 +142,14 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
 function ReconcileDialog({ account, onClose }: { account: Row<"accounts">; onClose: () => void }) {
   const a = useAdapter();
   const fmt = useFormatters();
-  const [value, setValue] = useState(String(account.balance));
+  const num = useNumberParser();
+  const [value, setValue] = useState(() => num.toInput(account.balance));
   const [error, setError] = useState<string | null>(null);
-  const next = parseDecimal(value);
+  const next = num.parse(value);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (next == null) return setError("Enter the balance as a number");
+    if (next == null) return setError(`Enter the balance as a number, like ${num.example}`);
     setError(null);
     const saved = await runWrite("the balance", async () => {
       await reconcileAccount(a, account.id, next);

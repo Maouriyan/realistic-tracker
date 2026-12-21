@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAdapter, useFormatters, useRows } from "@/data/hooks";
+import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { applyBankImport } from "@/data/repo/bankImport";
 import type { BankMapping, BankRow } from "@/imports/bankCsv";
@@ -57,6 +57,9 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [ruleText, setRuleText] = useState<Record<string, string>>({});
   const [applying, setApplying] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [skipText, setSkipText] = useState<string | null>(null);
+  const [skipError, setSkipError] = useState<string | null>(null);
+  const num = useNumberParser();
   const latest = useRef(0);
 
   useEffect(() => {
@@ -75,6 +78,8 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     setRuleText({});
     setApplying(false);
     setShowAll(false);
+    setSkipText(null);
+    setSkipError(null);
   }, [open]);
 
   // Read the file and load the CSV code only now, so it isn't part of the app's first load.
@@ -252,9 +257,19 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
               <div className="space-y-1.5">
                 <Label htmlFor="bank-skip">Rows to skip above the column names</Label>
                 <Input
-                  id="bank-skip" type="number" inputMode="numeric" min={0} className="h-10 w-28" value={mapping.skipRows}
-                  onChange={(e) => patch({ skipRows: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value)) || 0)) })}
+                  id="bank-skip" type="text" inputMode="numeric" className="h-10 w-28" value={skipText ?? num.toInput(mapping.skipRows)}
+                  aria-invalid={skipError ? true : undefined} aria-describedby={skipError ? "bank-skip-error" : undefined}
+                  onChange={(e) => {
+                    setSkipText(e.target.value);
+                    const n = num.parse(e.target.value);
+                    if (n === null) return setSkipError(null); // still typing; the last good value stands
+                    if (n === undefined || !Number.isInteger(n) || n < 0 || n > 1000) return setSkipError("Enter a whole number from 0 to 1000");
+                    setSkipError(null);
+                    patch({ skipRows: n });
+                  }}
+                  onBlur={() => !skipError && setSkipText(null)}
                 />
+                {skipError && <p id="bank-skip-error" role="alert" className="text-sm text-destructive">{skipError}</p>}
               </div>
               {headers.length === 0 ? (
                 <EmptyState>No column names found. Change the rows to skip, or go back and choose another file.</EmptyState>

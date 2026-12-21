@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { toast } from "sonner";
+import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { parseDecimal } from "@/lib/parse";
+import { useNumberParser } from "@/data/hooks";
 
 /**
  * A number box that shows the formatted value, edits the raw one, and saves on blur or Enter.
- * An empty box clears the value (null).
+ * An empty box clears the value (null). Text that isn't a number in the settings locale stays in
+ * the box with an error under it, and nothing is saved.
  */
 export function NumberField({
   value, format, onCommit, label, className,
@@ -16,30 +16,39 @@ export function NumberField({
   label: string;
   className?: string;
 }) {
+  const num = useNumberParser();
+  const errorId = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const commit = () => {
     if (draft === null) return;
-    const parsed = parseDecimal(draft);
-    setDraft(null);
+    const parsed = num.parse(draft);
     if (parsed === undefined) {
-      toast.error(`“${draft}” isn't a number`);
+      setError(`“${draft.trim()}” isn't a number. Type it like ${num.example}.`);
       return;
     }
+    setError(null);
+    setDraft(null);
     if (parsed !== value) onCommit(parsed);
   };
 
   return (
-    <Input
-      type="text"
-      inputMode="decimal"
-      aria-label={label}
-      className={className}
-      value={draft ?? (value === null ? "" : format(value))}
-      onFocus={() => setDraft(value === null ? "" : String(value))}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-    />
+    <div className="min-w-0 flex-1">
+      <Input
+        type="text"
+        inputMode="decimal"
+        aria-label={label}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        className={className}
+        value={draft ?? (value === null ? "" : format(value))}
+        onFocus={() => setDraft((d) => d ?? (value === null ? "" : num.toInput(value)))}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      {error && <p id={errorId} role="alert" className="mt-1 text-xs text-destructive">{error}</p>}
+    </div>
   );
 }

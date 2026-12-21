@@ -70,7 +70,7 @@ describe("settings", () => {
     const user = await open(adapter);
     await user.selectOptions(await screen.findByRole("combobox", { name: "Week starts on" }), "sun");
     await user.selectOptions(screen.getByRole("combobox", { name: "Clock" }), "12h");
-    const days = screen.getByRole("spinbutton", { name: /back up every/ });
+    const days = screen.getByRole("textbox", { name: /back up every/ });
     await user.clear(days);
     await user.type(days, "14");
     await user.tab();

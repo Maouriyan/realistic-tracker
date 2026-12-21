@@ -6,11 +6,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAdapter, useFormatters, useRows } from "@/data/hooks";
+import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { lendMoney, recordPayment, updateReceivable } from "@/data/repo/money";
 import { isValidDateStr, type DateStr } from "@/lib/dates";
-import { parseDecimal } from "@/lib/parse";
+import type { NumberParser } from "@/lib/parse";
 import type { OwedEntry } from "@/domain/owed";
 
 function FormDialog({
@@ -61,13 +61,15 @@ function AccountSelect({ id, value, onChange, emptyLabel }: { id: string; value:
 }
 
 /** Amounts here are always positive numbers; returns an error message or the value. */
-const positive = (raw: string): number | string => {
-  const n = parseDecimal(raw);
+const positive = (raw: string, num: NumberParser): number | string => {
+  const n = num.parse(raw);
+  if (n === undefined) return `Enter the amount as a number, like ${num.example}`;
   return n && n > 0 ? n : "Enter an amount above zero";
 };
 
 export function LendDialog({ today, onClose }: { today: DateStr; onClose: () => void }) {
   const a = useAdapter();
+  const num = useNumberParser();
   const [who, setWho] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -78,7 +80,7 @@ export function LendDialog({ today, onClose }: { today: DateStr; onClose: () => 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = positive(amount);
+    const value = positive(amount, num);
     const problem =
       !who.trim() ? "Say who you lent it to"
       : typeof value === "string" ? value
@@ -127,7 +129,8 @@ export function LendDialog({ today, onClose }: { today: DateStr; onClose: () => 
 export function PaymentDialog({ entry, today, onClose }: { entry: OwedEntry; today: DateStr; onClose: () => void }) {
   const a = useAdapter();
   const fmt = useFormatters();
-  const [amount, setAmount] = useState(String(entry.outstanding));
+  const num = useNumberParser();
+  const [amount, setAmount] = useState(() => num.toInput(entry.outstanding));
   const [date, setDate] = useState<string>(today);
   const [toAccountId, setToAccountId] = useState("");
   const [note, setNote] = useState("");
@@ -136,7 +139,7 @@ export function PaymentDialog({ entry, today, onClose }: { entry: OwedEntry; tod
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = positive(amount);
+    const value = positive(amount, num);
     const problem = typeof value === "string" ? value : !isValidDateStr(date) ? "Pick a valid date" : null;
     setError(problem);
     if (problem || typeof value === "string") return;
@@ -170,17 +173,18 @@ export function PaymentDialog({ entry, today, onClose }: { entry: OwedEntry; tod
 
 export function EditReceivableDialog({ entry, onClose }: { entry: OwedEntry; onClose: () => void }) {
   const a = useAdapter();
+  const num = useNumberParser();
   const r = entry.receivable;
   const [who, setWho] = useState(r.who);
   const [reason, setReason] = useState(r.reason);
   const [dueDate, setDueDate] = useState(r.dueDate ?? "");
-  const [amount, setAmount] = useState(String(r.amount));
+  const [amount, setAmount] = useState(() => num.toInput(r.amount));
   const [error, setError] = useState<string | null>(null);
   const linked = r.transactionId !== null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = linked ? r.amount : positive(amount);
+    const value = linked ? r.amount : positive(amount, num);
     const problem =
       !who.trim() ? "Say who owes you"
       : typeof value === "string" ? value

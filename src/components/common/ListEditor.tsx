@@ -1,23 +1,26 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Archive, ArrowDown, ArrowUp } from "lucide-react";
 import { ColorPicker } from "@/components/common/ColorPicker";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useAdapter, useRows } from "@/data/hooks";
+import { useAdapter, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { CATEGORY_PALETTE } from "@/data/palette";
 import {
   archiveItem, createItem, labelKey, renameItem, reorder, unarchiveItem, updateItem, type SetupInput,
   type SetupPatch, type SetupTable,
 } from "@/data/repo/setup";
+import type { NumberParser } from "@/lib/parse";
 
 type Base = { key: string; label: string };
 export type FieldSpec =
   | (Base & { type: "color" })
   | (Base & { type: "select"; options: { value: string; label: string }[] })
-  | (Base & { type: "number"; min?: number; max?: number; nullable?: boolean; defaultValue?: number; createOnly?: boolean })
+  | (Base & {
+      type: "number"; min?: number; max?: number; integer?: boolean; nullable?: boolean; defaultValue?: number; createOnly?: boolean;
+    })
   | (Base & { type: "text"; nullable?: boolean })
   | (Base & { type: "toggle" });
 
@@ -34,22 +37,25 @@ type SetupRow = { id: string; sortOrder: number; archived: boolean } & Record<st
 
 const nameOf = (table: SetupTable, r: SetupRow) => String(r[labelKey(table)] ?? "");
 
-/** Text typed into a number box → number, or null when blank and allowed; undefined when invalid. */
-function parseNumber(raw: string, f: Extract<FieldSpec, { type: "number" }>): number | null | undefined {
-  if (raw.trim() === "") return f.nullable ? null : undefined;
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return undefined;
-  if (f.min !== undefined && n < f.min) return undefined;
-  if (f.max !== undefined && n > f.max) return undefined;
-  return n;
+type NumberSpec = Extract<FieldSpec, { type: "number" }>;
+
+/** Text typed into a number box, read in the settings locale: the number (or null when blank and allowed), or what's wrong. */
+function parseNumber(raw: string, f: NumberSpec, num: NumberParser): { value: number | null } | { error: string } {
+  const n = num.parse(raw);
+  if (n === null) return f.nullable ? { value: null } : { error: `Enter ${f.label.toLowerCase()}` };
+  if (n === undefined) return { error: `${f.label}: type a number like ${f.integer ? "12" : num.example}` };
+  if (f.integer && !Number.isInteger(n)) return { error: `${f.label} must be a whole number` };
+  if (f.min !== undefined && n < f.min) return { error: `${f.label} can't be below ${num.toInput(f.min)}` };
+  if (f.max !== undefined && n > f.max) return { error: `${f.label} can't be above ${num.toInput(f.max)}` };
+  return { value: n };
 }
 
-function initialDraft(fields: FieldSpec[], count: number): Record<string, string | boolean> {
+function initialDraft(fields: FieldSpec[], count: number, num: NumberParser): Record<string, string | boolean> {
   const draft: Record<string, string | boolean> = {};
   for (const f of fields) {
     if (f.type === "color") draft[f.key] = CATEGORY_PALETTE[count % CATEGORY_PALETTE.length];
     else if (f.type === "select") draft[f.key] = f.options[0]?.value ?? "";
-    else if (f.type === "number") draft[f.key] = f.defaultValue !== undefined ? String(f.defaultValue) : f.nullable ? "" : "0";
+    else if (f.type === "number") draft[f.key] = f.defaultValue !== undefined ? num.toInput(f.defaultValue) : f.nullable ? "" : "0";
     else if (f.type === "toggle") draft[f.key] = false;
     else draft[f.key] = "";
   }
@@ -59,6 +65,7 @@ function initialDraft(fields: FieldSpec[], count: number): Record<string, string
 /** A setup list: inline rename and fields, reorder with up/down buttons, archive, and an add form. */
 export function ListEditor({ table, fields }: { table: SetupTable; fields: FieldSpec[] }) {
   const adapter = useAdapter();
+  const num = useNumberParser();
   const noun = NOUNS[table];
   const all = useRows(table).data as unknown as SetupRow[];
   const active = all
@@ -66,7 +73,8 @@ export function ListEditor({ table, fields }: { table: SetupTable; fields: Field
     .sort((a, b) => a.sortOrder - b.sortOrder || nameOf(table, a).localeCompare(nameOf(table, b)));
 
   const [name, setName] = useState("");
-  const [draft, setDraft] = useState(() => initialDraft(fields, all.length));
+  const [draft, setDraft] = useState(() => initialDraft(fields, all.length, num));
+  const [addError, setAddError] = useState<string | null>(null);
   const setField = (key: string, v: string | boolean) => setDraft((d) => ({ ...d, [key]: v }));
 
   const edit = (row: SetupRow, patch: Record<string, unknown>) =>
@@ -84,16 +92,17 @@ export function ListEditor({ table, fields }: { table: SetupTable; fields: Field
     for (const f of fields) {
       const v = draft[f.key];
       if (f.type === "number") {
-        const n = parseNumber(String(v), f);
-        if (n === undefined) return runWrite(noun.one, () => Promise.reject(new Error(`Invalid ${f.label}`)));
-        input[f.key] = n;
+        const n = parseNumber(String(v), f, num);
+        if ("error" in n) return setAddError(n.error);
+        input[f.key] = n.value;
       } else if (f.type === "text") input[f.key] = String(v).trim() === "" && f.nullable ? null : String(v).trim();
       else input[f.key] = v;
     }
+    setAddError(null);
     const created = await runWrite(noun.one, () => createItem(adapter, table, input as SetupInput<typeof table>));
     if (created) {
       setName("");
-      setDraft(initialDraft(fields, all.length + 1));
+      setDraft(initialDraft(fields, all.length + 1, num));
     }
   };
 
@@ -174,6 +183,7 @@ export function ListEditor({ table, fields }: { table: SetupTable; fields: Field
         <Button type="submit" className="h-10" disabled={name.trim() === ""}>
           Add {noun.one}
         </Button>
+        {addError && <p role="alert" className="w-full text-sm text-destructive">{addError}</p>}
       </form>
     </div>
   );
@@ -201,17 +211,7 @@ function FieldEditor({
         </label>
       );
     case "number":
-      return (
-        <Input
-          key={String(value)} type="number" inputMode="decimal" aria-label={aria} className="h-10 w-24"
-          min={f.min} max={f.max} defaultValue={value === null || value === undefined ? "" : String(value)}
-          onBlur={(e) => {
-            const n = parseNumber(e.currentTarget.value, f);
-            if (n === undefined) e.currentTarget.value = value === null || value === undefined ? "" : String(value);
-            else if (n !== value) onChange({ [f.key]: n });
-          }}
-        />
-      );
+      return <NumberEditor key={String(value)} field={f} aria={aria} value={value as number | null | undefined} onChange={onChange} />;
     case "text":
       return (
         <Input
@@ -225,6 +225,31 @@ function FieldEditor({
         />
       );
   }
+}
+
+/** An existing row's number: saved on blur; text that isn't a valid number stays, with the reason under it. */
+function NumberEditor({
+  field: f, aria, value, onChange,
+}: { field: NumberSpec; aria: string; value: number | null | undefined; onChange: (patch: Record<string, unknown>) => void }) {
+  const num = useNumberParser();
+  const errorId = useId();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="flex flex-col">
+      <Input
+        type="text" inputMode="decimal" aria-label={aria} className="h-10 w-24"
+        aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
+        defaultValue={value === null || value === undefined ? "" : num.toInput(value)}
+        onBlur={(e) => {
+          const n = parseNumber(e.currentTarget.value, f, num);
+          if ("error" in n) return setError(n.error);
+          setError(null);
+          if (n.value !== value) onChange({ [f.key]: n.value });
+        }}
+      />
+      {error && <span id={errorId} role="alert" className="text-xs text-destructive">{error}</span>}
+    </span>
+  );
 }
 
 function AddField({
@@ -253,7 +278,7 @@ function AddField({
       return (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           {f.label}
-          <Input type="number" inputMode="decimal" className="h-10 w-28 text-foreground" min={f.min} max={f.max} value={String(value)} onChange={(e) => onChange(e.target.value)} />
+          <Input type="text" inputMode="decimal" className="h-10 w-28 text-foreground" value={String(value)} onChange={(e) => onChange(e.target.value)} />
         </label>
       );
     case "text":

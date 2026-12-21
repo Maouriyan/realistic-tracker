@@ -18,7 +18,7 @@ export const HabitsEditor = () => (
     table="habits"
     fields={[
       { type: "select", key: "kind", label: "Kind", options: options(HABIT_KINDS, HABIT_KIND_NAMES) },
-      { type: "number", key: "target", label: "Daily target", min: 1, defaultValue: 1 },
+      { type: "number", key: "target", label: "Daily target", min: 1, integer: true, defaultValue: 1 },
       { type: "text", key: "unit", label: "Unit", nullable: true },
     ]}
   />
@@ -29,7 +29,7 @@ export const MetricsEditor = () => (
     table="metrics"
     fields={[
       { type: "text", key: "unit", label: "Unit" },
-      { type: "number", key: "decimals", label: "Decimals", min: 0, max: 6, defaultValue: 0 },
+      { type: "number", key: "decimals", label: "Decimals", min: 0, max: 6, integer: true, defaultValue: 0 },
     ]}
   />
 );

@@ -4,12 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { useAdapter, useRows } from "@/data/hooks";
+import { useAdapter, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { addReimbursableExpense, addTransaction, editTransaction, type ReimbursementChange, type TxDraft } from "@/data/repo/money";
 import { TX_TYPES, type Row, type TxType } from "@/data/schema";
 import { isValidDateStr, type DateStr } from "@/lib/dates";
-import { parseDecimal } from "@/lib/parse";
 
 
 const TYPE_NAMES: Record<TxType, string> = { expense: "Expense", income: "Income", transfer: "Transfer" };
@@ -24,10 +23,11 @@ export function TxForm({
   onCancel: () => void;
 }) {
   const a = useAdapter();
+  const num = useNumberParser();
   const { data: allCategories } = useRows("moneyCategories");
   const { data: allAccounts } = useRows("accounts");
   const [type, setType] = useState<TxType>(initial?.type ?? "expense");
-  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
+  const [amount, setAmount] = useState(initial ? num.toInput(initial.amount) : "");
   const [categoryId, setCategoryId] = useState(initial?.moneyCategoryId ?? "");
   const [accountId, setAccountId] = useState(initial?.accountId ?? "");
   const [toAccountId, setToAccountId] = useState(initial?.toAccountId ?? "");
@@ -51,9 +51,10 @@ export function TxForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = parseDecimal(amount);
+    const value = num.parse(amount);
     const problem =
-      !value || value <= 0 ? "Enter an amount above zero"
+      value === undefined ? `Enter the amount as a number, like ${num.example}`
+      : !value || value <= 0 ? "Enter an amount above zero"
       : isTransfer && (!accountId || !toAccountId) ? "Pick the account the money leaves and the one it goes to"
       : isTransfer && accountId === toAccountId ? "A transfer needs two different accounts"
       : !isValidDateStr(dateValue) ? "Pick a valid date"

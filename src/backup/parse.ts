@@ -9,6 +9,7 @@ import {
   emptySnapshot, type Row, type Snapshot, type TableName,
 } from "@/data/schema";
 import { isValidDateStr, parseDateStr } from "@/lib/dates";
+import { numberFormat, parseNumberText, type NumberFormat } from "@/lib/parse";
 import {
   LABEL_JOINER, SCHEMA_VERSION, SETUP_TYPES, SHEETS, habitHeaders, metricHeader, metricHeaders, type SheetName,
 } from "./layout";
@@ -535,57 +536,6 @@ function normalizeMoment(s: string): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
-type NumberFormat = { decimal: string; group: string; indian: boolean };
-/** The decimal mark and grouping of a locale (en-US when it is not a valid one). */
-function numberFormat(locale: string): NumberFormat {
-  let parts: Intl.NumberFormatPart[];
-  try {
-    parts = new Intl.NumberFormat(locale).formatToParts(12345678.5);
-  } catch {
-    parts = new Intl.NumberFormat("en-US").formatToParts(12345678.5);
-  }
-  const ints = parts.filter((p) => p.type === "integer").map((p) => p.value.length);
-  return {
-    decimal: parts.find((p) => p.type === "decimal")?.value ?? ".",
-    group: parts.find((p) => p.type === "group")?.value ?? ",",
-    indian: ints.slice(1, -1).includes(2), // 1,23,45,678
-  };
-}
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const CURRENCY = String.raw`(?:\p{Sc}|[A-Z]{3})`;
-
-/**
- * Number text as a person types it: an optional currency symbol or 3-letter code at either end,
- * "-", U+2212 or "(...)" for negative, and the locale's grouping and decimal mark. Null if anything else.
- */
-function parseNumberText(raw: string, fmt: NumberFormat): number | null {
-  let s = raw.trim();
-  let negative = false;
-  const paren = /^\((.*)\)$/s.exec(s);
-  if (paren) {
-    negative = true;
-    s = paren[1].trim();
-  }
-  let signed = false;
-  const sign = () => {
-    const m = signed ? null : /^([-\u2212+])\s*/.exec(s);
-    if (!m) return;
-    signed = true;
-    negative ||= m[1] !== "+";
-    s = s.slice(m[0].length);
-  };
-  sign();
-  s = s.replace(new RegExp(`^${CURRENCY}\\s*`, "u"), "");
-  sign();
-  s = s.replace(new RegExp(`\\s*${CURRENCY}$`, "u"), "").trim();
-  const g = /^[\s\u00a0\u202f]$/.test(fmt.group) ? "[ \\u00a0\\u202f]" : escapeRe(fmt.group);
-  const d = escapeRe(fmt.decimal);
-  const int = `(?:\\d+|\\d{1,3}(?:${g}\\d{3})+${fmt.indian ? `|\\d{1,2}(?:${g}\\d{2})*${g}\\d{3}` : ""})`;
-  if (!new RegExp(`^(?:${int}(?:${d}\\d+)?|${d}\\d+)$`).test(s)) return null;
-  const n = Number(s.replace(new RegExp(g, "g"), "").replace(fmt.decimal, "."));
-  return Number.isFinite(n) ? (negative && n ? -n : n) : null;
-}
 const isDateFormatted = (c: Cell) => c.t === "n" && typeof c.z === "string" && XLSX.SSF.is_date(c.z);
 
 function cellText(c: Cell): string {
