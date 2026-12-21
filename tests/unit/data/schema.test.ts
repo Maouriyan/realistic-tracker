@@ -51,6 +51,19 @@ describe("schema", () => {
     ).toBe("transfer");
   });
 
+  it("transactions: transfer with null accountId is rejected", () => {
+    expect(() =>
+      schemas.transactions.parse({ ...tx, type: "transfer", accountId: null, toAccountId: "a2" }),
+    ).toThrow();
+  });
+
+  it("dashboardLayout: layouts per breakpoint + hidden", () => {
+    const item = { i: "clock", x: 0, y: 0, w: 2, h: 2 };
+    const l = { ...base, id: "layout", layouts: { lg: [item], md: [], sm: [], xs: [] }, hidden: ["quote"] };
+    expect(schemas.dashboardLayout.parse(l).hidden).toEqual(["quote"]);
+    expect(() => schemas.dashboardLayout.parse({ ...l, layouts: { lg: [item] } })).toThrow();
+  });
+
   it("receivablePayments rejects amount <= 0", () => {
     const p = { ...base, receivableId: "r1", date: "2026-12-21", toAccountId: null, note: "" };
     expect(() => schemas.receivablePayments.parse({ ...p, amount: 0 })).toThrow();

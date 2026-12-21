@@ -32,6 +32,9 @@ const isoTs = z.string().min(1);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "must be HH:mm");
 const money = z.number().finite().positive();
 const sortOrder = z.number().int();
+const layoutItems = z.array(
+  z.object({ i: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
+);
 const base = { id: z.string().min(1), createdAt: isoTs, updatedAt: isoTs };
 const obj = <T extends z.ZodRawShape>(shape: T) => z.object({ ...base, ...shape });
 
@@ -118,6 +121,9 @@ const defs = {
     importHash: z.string().nullable().optional(),
   }).superRefine((t, ctx) => {
     if (t.type !== "transfer") return;
+    if (!t.accountId) {
+      ctx.addIssue({ code: "custom", path: ["accountId"], message: "a transfer needs a source account" });
+    }
     if (!t.toAccountId) {
       ctx.addIssue({ code: "custom", path: ["toAccountId"], message: "a transfer needs a destination account" });
     } else if (t.accountId === t.toAccountId) {
@@ -165,7 +171,12 @@ const defs = {
   }),
   journal: obj({ date: dateStr, text: z.string() }),
   dashboardLayout: obj({
-    items: z.array(z.object({ i: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number() })),
+    layouts: z.object({
+      lg: layoutItems,
+      md: layoutItems,
+      sm: layoutItems,
+      xs: layoutItems,
+    }),
     hidden: z.array(z.string()),
   }),
   importRules: obj({
