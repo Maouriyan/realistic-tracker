@@ -11,9 +11,9 @@ export function HabitStreaks() {
   const today = toDateStr(new Date());
   const { data: allHabits } = useRows("habits");
   const habits = allHabits.filter((h) => !h.archived);
-  // Streaks count from each habit's creation day, so nothing earlier than the oldest habit is needed.
-  const from = habits.map((h) => toDateStr(new Date(h.createdAt))).sort()[0] ?? today;
-  const { data: logs } = useRows("habitLogs", { range: { field: "date", from, to: today } });
+  // A habit starts on the earlier of its creation day and its first log (backfilled days count),
+  // so read every log up to today.
+  const { data: logs } = useRows("habitLogs", { range: { field: "date", from: "0000-01-01", to: today } });
   const { data: slotsToday } = useRows("timeSlots", { eq: { date: today } });
   const { data: slotsBefore } = useRows("timeSlots", { eq: { date: addDays(today, -1) } });
   const { data: categories } = useRows("categories");

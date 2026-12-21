@@ -145,6 +145,20 @@ describe("Reports page", () => {
     expect(await screen.findByTitle(new RegExp(`^Read, .*: done$`))).toBeInTheDocument();
   });
 
+  it("habits tab counts days backfilled before the habit was added", async () => {
+    const a = await setup();
+    const habit = await createItem(a, "habits", { label: "Read", kind: "build", target: 1, unit: null });
+    const today = toDateStr(new Date());
+    for (const d of [-3, -2, -1, 0]) await setHabitCount(a, addDays(today, d), habit.id, 1);
+    const user = userEvent.setup();
+    renderReports(a);
+    await user.click(await screen.findByRole("tab", { name: "Habits" }));
+    const streaks = await screen.findByRole("table", { name: "Habit streaks" });
+    expect(await within(streaks).findAllByText("4 d")).toHaveLength(2);
+    const inThisMonth = [-3, -2, -1, 0].filter((d) => addDays(today, d).slice(0, 7) === today.slice(0, 7)).length;
+    expect(await screen.findAllByTitle(/^Read, .*: done$/)).toHaveLength(inThisMonth);
+  });
+
   it("numbers and balance tabs draw their charts from range-bounded reads", async () => {
     const a = await setup();
     const metric = await createItem(a, "metrics", { label: "Pushups", unit: "reps", decimals: 0 });

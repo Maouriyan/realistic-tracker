@@ -286,6 +286,15 @@ describe("widgets", () => {
     expect(streaks.getByText("Sleep last night: 7 h 30 m")).toBeInTheDocument();
   });
 
+  it("Habit streaks counts days backfilled before the habit was added", async () => {
+    const a = await setup();
+    const habit = await createItem(a, "habits", { label: "Water", kind: "build", target: 1, unit: null });
+    for (const d of [-2, -1, 0]) await setHabitCount(a, addDays(TODAY, d), habit.id, 1);
+    await open(a);
+    const streaks = await widget("Habit streaks");
+    expect(await streaks.findByText("3 days")).toBeInTheDocument();
+  });
+
   it("Mood today sets and shows today's mood", async () => {
     const a = await setup();
     await setMood(a, TODAY, 4);

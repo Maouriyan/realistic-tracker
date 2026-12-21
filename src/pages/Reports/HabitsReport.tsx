@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
-import { monthGrid, streaks } from "@/domain/habits";
+import { firstLogDates, monthGrid, streaks } from "@/domain/habits";
 import { toDateStr } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
 import { shiftMonth } from "./helpers";
 import { Panel, Stepper } from "./shared";
+
+const ALL_DAYS_FROM = "0000-01-01";
 
 export function HabitsReport() {
   const fmt = useFormatters();
@@ -15,13 +17,13 @@ export function HabitsReport() {
   const { data: allHabits } = useRows("habits");
   const habits = allHabits.filter((h) => !h.archived).sort((x, y) => x.sortOrder - y.sortOrder);
   const { data: monthLogs } = useRows("habitLogs", { range: { field: "date", from, to } });
-  // A streak counts from the habit's first day, so read from the earliest one up to today.
-  const firstDay = habits.reduce((min, h) => { const d = toDateStr(new Date(h.createdAt)); return d < min ? d : min; }, today);
-  const { data: streakLogs } = useRows("habitLogs", { range: { field: "date", from: firstDay, to: today } });
+  // A habit starts on the earlier of its creation day and its first log (backfilled days count),
+  // so read every log up to today.
+  const { data: streakLogs } = useRows("habitLogs", { range: { field: "date", from: ALL_DAYS_FROM, to: today } });
 
   if (habits.length === 0) return <EmptyState>No habits yet. Add some in Settings to see them here.</EmptyState>;
 
-  const grid = monthGrid(habits, monthLogs, month, today);
+  const grid = monthGrid(habits, monthLogs, month, today, firstLogDates(streakLogs));
   const counts = new Map<string, Map<string, number>>();
   for (const l of streakLogs) {
     const m = counts.get(l.habitId) ?? new Map<string, number>();
