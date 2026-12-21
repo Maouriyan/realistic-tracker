@@ -6,7 +6,8 @@ import { halfLabel } from "@/lib/dates";
  */
 
 export const SCHEMA_VERSION = 1;
-export const APP_VERSION = "1.0.0";
+/** From package.json, injected by Vite `define` (vite.config.ts, vitest.config.ts). */
+export const APP_VERSION: string = __APP_VERSION__;
 
 /** Separator between labels sharing one half-hour cell. */
 export const LABEL_JOINER = " + ";

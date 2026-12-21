@@ -1,9 +1,103 @@
+import fs from "node:fs";
 import path from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { VitePWA } from "vite-plugin-pwa";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
+const { version } = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf8")) as { version: string };
+
+// The two release targets are selected with `--mode`: `vite build --mode hosted | single`.
+// Any other mode (dev server, Vitest) is "dev": no CSP tag, no service worker.
+type Target = "hosted" | "single" | "dev";
+
+// --primary (oklch(0.52 0.095 215)) as hex, for the manifest and theme-color. Same value scripts/make-icons.mjs paints.
+const PRIMARY = "#00768b";
+
+// Content-Security-Policy per target, delivered as a <meta> tag. dist/_headers (scripts/assemble-dist.mjs) reads
+// the tag back out of the built HTML and sends the identical policy as a header, so the two cannot drift.
+// Inline styles are needed by Radix/Recharts positioning; the single file also inlines its scripts.
+const CSP: Record<Exclude<Target, "dev">, string> = {
+  hosted: [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "font-src 'self' data:", "connect-src 'self'", "worker-src 'self' blob:", "manifest-src 'self'",
+    "object-src 'none'", "base-uri 'self'", "form-action 'none'",
+  ].join("; "),
+  single:
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:",
+};
+
+function targetHtml(target: Target): Plugin {
+  return {
+    name: "realistic-tracker:target-html",
+    transformIndexHtml: {
+      order: "pre",
+      // Plain string injection: Vite's tag serializer would HTML-escape the quotes inside the CSP value.
+      handler(html) {
+        if (target === "dev") return html;
+        const tags = [
+          `<meta http-equiv="Content-Security-Policy" content="${CSP[target]}" />`,
+          `<meta name="theme-color" content="${PRIMARY}" />`,
+          // The single file has no files beside it, and its CSP allows only data:/blob: images, so no icon links there.
+          ...(target === "hosted"
+            ? [
+                `<link rel="icon" type="image/svg+xml" href="/app/icons/icon.svg" />`,
+                `<link rel="apple-touch-icon" href="/app/icons/maskable-512.png" />`,
+              ]
+            : []),
+        ];
+        return html.replace("<head>", `<head>\n    ${tags.join("\n    ")}`);
+      },
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const target: Target = mode === "hosted" || mode === "single" ? mode : "dev";
+  return {
+    base: target === "hosted" ? "/app/" : target === "single" ? "./" : "/",
+    publicDir: target === "single" ? false : "public",
+    plugins: [
+      react(),
+      tailwindcss(),
+      targetHtml(target),
+      ...(target === "hosted"
+        ? [
+            VitePWA({
+              registerType: "autoUpdate",
+              injectRegister: false, // main.tsx registers, behind its feature checks
+              includeAssets: ["icons/icon.svg"],
+              workbox: { globPatterns: ["**/*.{js,css,html,svg,png,webmanifest}"], cleanupOutdatedCaches: true },
+              manifest: {
+                name: "Realistic Tracker",
+                short_name: "Tracker",
+                description: "Track your hours, habits, mood and money. Nothing leaves your device.",
+                start_url: "/app/",
+                scope: "/app/",
+                display: "standalone",
+                theme_color: PRIMARY,
+                background_color: "#f8fafb",
+                icons: [
+                  { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
+                  { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
+                  { src: "icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+                ],
+              },
+            }),
+          ]
+        : []),
+      ...(target === "single" ? [viteSingleFile({ outputFileName: "realistic-tracker.html" })] : []),
+    ],
+    define: {
+      __APP_VERSION__: JSON.stringify(version),
+      "import.meta.env.VITE_TARGET": JSON.stringify(target),
+    },
+    resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
+    build: {
+      // hosted -> dist/app/ ; single -> dist/realistic-tracker.html (beside it, so it must not empty dist/)
+      outDir: target === "hosted" ? "dist/app" : "dist",
+      emptyOutDir: target === "hosted",
+    },
+  };
 });

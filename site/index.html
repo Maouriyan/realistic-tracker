@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#00768b" />
+    <meta name="description" content="Realistic Tracker: track your hours, habits, mood and money. Free. Nothing leaves your device." />
+    <title>Realistic Tracker</title>
+    <link rel="icon" type="image/svg+xml" href="/app/icons/icon.svg" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafb;
+        --card: #ffffff;
+        --fg: #1c2a33;
+        --muted: #4a5a65;
+        --border: #dde5ea;
+        --primary: #00768b;
+        --on-primary: #ffffff;
+        --accent: #e6f2f5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #11181d;
+          --card: #182229;
+          --fg: #eef3f5;
+          --muted: #a9b7c0;
+          --border: #2a3841;
+          --primary: #5bbfd4;
+          --on-primary: #0f1a20;
+          --accent: #1d2d35;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+      main { max-width: 40rem; margin: 0 auto; padding: 4rem 1.25rem 3rem; }
+      .brand { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 2rem; }
+      .brand img { width: 44px; height: 44px; border-radius: 10px; }
+      .brand span { font-weight: 600; font-size: 1.125rem; }
+      h1 { font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.2; font-weight: 650; margin: 0 0 1.5rem; letter-spacing: -0.01em; }
+      h2 { font-size: 1.125rem; margin: 0 0 0.5rem; }
+      p { margin: 0 0 0.75rem; }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0 0 3rem; }
+      .btn {
+        display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.5rem 1.25rem;
+        border-radius: 0.625rem; border: 1px solid var(--primary); font-weight: 600; text-decoration: none;
+      }
+      .btn.primary { background: var(--primary); color: var(--on-primary); }
+      .btn.secondary { color: var(--fg); background: transparent; border-color: var(--border); }
+      .btn:hover { filter: brightness(0.95); }
+      a:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+      section { background: var(--card); border: 1px solid var(--border); border-radius: 0.875rem; padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+      section p:last-child, ul:last-child { margin-bottom: 0; }
+      ul { margin: 0; padding-left: 1.25rem; }
+      li + li { margin-top: 0.35rem; }
+      .muted { color: var(--muted); }
+      footer { margin-top: 2rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="/app/icons/icon-192.png" width="44" height="44" alt="" />
+        <span>Realistic Tracker</span>
+      </div>
+
+      <h1>Track your hours, habits, mood and money. Free. Nothing leaves your device.</h1>
+
+      <p class="actions">
+        <a class="btn primary" href="/app/">Open the app</a>
+        <a class="btn secondary" href="/realistic-tracker.html" download>Download the file</a>
+      </p>
+
+      <section aria-labelledby="install">
+        <h2 id="install">Install on your phone</h2>
+        <ul>
+          <li><strong>iPhone or iPad (Safari):</strong> tap Share, then Add to Home Screen.</li>
+          <li><strong>Android (Chrome):</strong> tap ⋮, then Install app.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="privacy">
+        <h2 id="privacy">Your data stays yours</h2>
+        <p>
+          There are no accounts and no servers. Everything you enter is stored in your own browser, on your own device,
+          and the app never sends it anywhere. Nobody, including the person who made this, can see it, recover it or lose it for you.
+        </p>
+        <p>
+          That also means it is up to you to keep it safe: use “Back up now” in Settings to save an Excel file, and keep it
+          somewhere you trust. The downloaded file works the same way, straight from your computer, with no internet needed.
+        </p>
+      </section>
+
+      <footer class="muted">
+        <p>Coming soon: Excel template · Claude version</p>
+      </footer>
+    </main>
+  </body>
+</html>

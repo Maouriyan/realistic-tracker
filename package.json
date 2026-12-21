@@ -1,14 +1,19 @@
 {
   "name": "realistic-tracker",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run typecheck && npm test && npm run build:hosted && npm run build:single && npm run assemble",
+    "build:hosted": "node scripts/clean-dist.mjs && vite build --mode hosted",
+    "build:single": "vite build --mode single",
+    "assemble": "node scripts/assemble-dist.mjs",
+    "preview": "vite preview --mode hosted",
+    "icons": "node scripts/make-icons.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "lint": "eslint .",
