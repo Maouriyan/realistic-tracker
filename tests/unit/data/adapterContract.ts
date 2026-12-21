@@ -1,0 +1,204 @@
+import { describe, it, expect, vi } from "vitest";
+import { ValidationError, type StorageAdapter } from "@/data/adapter";
+import { emptySnapshot, type Row } from "@/data/schema";
+
+const TS = "2026-01-01T00:00:00.000Z";
+
+const category = (id: string, label = id): Row<"categories"> => ({
+  id, label, color: "#cbd5e1", countsAsSleep: false, sortOrder: 0, archived: false, createdAt: TS, updatedAt: TS,
+});
+const habit = (id: string, kind: "build" | "avoid" = "build"): Row<"habits"> => ({
+  id, label: id, kind, target: 1, unit: null, sortOrder: 0, archived: false, createdAt: TS, updatedAt: TS,
+});
+const mood = (date: string, score = 3): Row<"moods"> => ({
+  id: `mood:${date}`, date, score, createdAt: TS, updatedAt: TS,
+});
+
+export function runAdapterContract(make: () => Promise<StorageAdapter>) {
+  async function fresh() {
+    const a = await make();
+    await a.open();
+    return a;
+  }
+
+  describe("StorageAdapter contract", () => {
+    it("put then get returns row", async () => {
+      const a = await fresh();
+      await a.put("categories", category("c1", "Work"));
+      expect(await a.get("categories", "c1")).toEqual(category("c1", "Work"));
+      expect(await a.get("categories", "nope")).toBeUndefined();
+    });
+
+    it("list with eq filter", async () => {
+      const a = await fresh();
+      await a.putMany("habits", [habit("h2", "avoid"), habit("h1", "build"), habit("h3", "build")]);
+      const built = await a.list("habits", { eq: { kind: "build" } });
+      expect(built.map((h) => h.id)).toEqual(["h1", "h3"]);
+      expect((await a.list("habits")).map((h) => h.id)).toEqual(["h1", "h2", "h3"]);
+    });
+
+    it("list with date range is inclusive", async () => {
+      const a = await fresh();
+      await a.putMany("moods", ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"].map((d) => mood(d)));
+      const rows = await a.list("moods", { range: { field: "date", from: "2026-01-02", to: "2026-01-03" } });
+      expect(rows.map((m) => m.date)).toEqual(["2026-01-02", "2026-01-03"]);
+    });
+
+    it("list combines eq and range", async () => {
+      const a = await fresh();
+      await a.putMany("moods", [mood("2026-01-01", 2), mood("2026-01-02", 4), mood("2026-01-03", 4)]);
+      const rows = await a.list("moods", {
+        eq: { score: 4 },
+        range: { field: "date", from: "2026-01-01", to: "2026-01-02" },
+      });
+      expect(rows.map((m) => m.date)).toEqual(["2026-01-02"]);
+    });
+
+    it("put invalid row throws ValidationError and stores nothing", async () => {
+      const a = await fresh();
+      const bad = { ...mood("2026-01-01"), score: 9 } as Row<"moods">;
+      const err = await a.put("moods", bad).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as ValidationError).table).toBe("moods");
+      expect((err as ValidationError).issues.length).toBeGreaterThan(0);
+      await expect(a.putMany("moods", [mood("2026-01-02"), bad])).rejects.toBeInstanceOf(ValidationError);
+      expect(await a.list("moods")).toEqual([]);
+    });
+
+    it("put stores the parsed value, applying schema defaults", async () => {
+      const a = await fresh();
+      const tx = {
+        id: "t1", date: "2026-01-01", amount: 5, type: "expense", moneyCategoryId: null, accountId: null,
+        toAccountId: null, note: "", createdAt: TS, updatedAt: TS,
+      } as unknown as Row<"transactions">;
+      await a.put("transactions", tx);
+      const got = await a.get("transactions", "t1");
+      expect(got?.importHash).toBeNull();
+      expect(got?.reimbursable).toBe(false);
+    });
+
+    it("delete and deleteMany remove rows", async () => {
+      const a = await fresh();
+      await a.putMany("categories", [category("c1"), category("c2"), category("c3")]);
+      await a.delete("categories", "c1");
+      await a.deleteMany("categories", ["c2", "missing"]);
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["c3"]);
+    });
+
+    it("transaction rolls back all writes when fn throws", async () => {
+      const a = await fresh();
+      await a.put("categories", category("keep"));
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await expect(
+        a.transaction(["categories", "habits"], async (tx) => {
+          await tx.put("categories", category("c1"));
+          await tx.delete("categories", "keep");
+          await tx.put("habits", habit("h1"));
+          throw new Error("boom");
+        }),
+      ).rejects.toThrow("boom");
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["keep"]);
+      expect(await a.list("habits")).toEqual([]);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("transaction rolls back when a write inside it is invalid", async () => {
+      const a = await fresh();
+      await expect(
+        a.transaction(["categories", "moods"], async (tx) => {
+          await tx.put("categories", category("c1"));
+          await tx.put("moods", { ...mood("2026-01-01"), score: 0 } as Row<"moods">);
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+      expect(await a.list("categories")).toEqual([]);
+    });
+
+    it("transaction returns fn's value and nested transactions join the outer one", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      a.subscribe(listener);
+      const out = await a.transaction(["categories", "habits"], async (tx) => {
+        await tx.transaction(["categories"], async (inner) => {
+          await inner.put("categories", category("c1"));
+        });
+        await tx.put("habits", habit("h1"));
+        return 42;
+      });
+      expect(out).toBe(42);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it("replaceAll replaces every table", async () => {
+      const a = await fresh();
+      await a.put("habits", habit("old"));
+      await a.put("categories", category("old"));
+      const snap = emptySnapshot();
+      snap.categories = [category("new")];
+      snap.moods = [mood("2026-02-01")];
+      await a.replaceAll(snap);
+      expect(await a.list("habits")).toEqual([]);
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["new"]);
+      expect((await a.list("moods")).map((m) => m.id)).toEqual(["mood:2026-02-01"]);
+    });
+
+    it("replaceAll with an invalid row throws ValidationError and changes nothing", async () => {
+      const a = await fresh();
+      await a.put("habits", habit("old"));
+      const snap = emptySnapshot();
+      snap.moods = [{ ...mood("2026-02-01"), score: 99 } as Row<"moods">];
+      await expect(a.replaceAll(snap)).rejects.toBeInstanceOf(ValidationError);
+      expect((await a.list("habits")).map((h) => h.id)).toEqual(["old"]);
+    });
+
+    it("snapshot round-trips replaceAll", async () => {
+      const a = await fresh();
+      const snap = emptySnapshot();
+      snap.categories = [category("a"), category("b")];
+      snap.habits = [habit("h1", "avoid")];
+      snap.moods = [mood("2026-03-01", 5), mood("2026-03-02", 1)];
+      await a.replaceAll(snap);
+      expect(await a.snapshot()).toEqual(snap);
+      const b = await fresh();
+      await b.replaceAll(await a.snapshot());
+      expect(await b.snapshot()).toEqual(snap);
+    });
+
+    it("subscribe fires once with changed tables after a transaction touching two tables", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await a.transaction(["categories", "habits"], async (tx) => {
+        await tx.put("categories", category("c1"));
+        await tx.put("categories", category("c2"));
+        await tx.put("habits", habit("h1"));
+        expect(listener).not.toHaveBeenCalled();
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect([...listener.mock.calls[0][0]].sort()).toEqual(["categories", "habits"]);
+    });
+
+    it("subscribe fires once per plain write with that table", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await a.put("categories", category("c1"));
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenLastCalledWith(["categories"]);
+      await a.putMany("habits", [habit("h1"), habit("h2")]);
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenLastCalledWith(["habits"]);
+    });
+
+    it("unsubscribe stops notifications", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      const off = a.subscribe(listener);
+      await a.put("categories", category("c1"));
+      expect(listener).toHaveBeenCalledTimes(1);
+      off();
+      await a.put("categories", category("c2"));
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+}
