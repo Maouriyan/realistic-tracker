@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
 import type { StorageAdapter } from "@/data/adapter";
 import {
-  MoneyRuleError, addTransaction, createAccount, deletePayment, deleteReceivable, deleteTransaction,
+  MoneyRuleError, addReimbursableExpense, addTransaction, createAccount, deletePayment, deleteReceivable, deleteTransaction,
   restorePayment, restoreReceivable, restoreTransaction,
   lendMoney, markReimbursable, reconcileAccount, recordPayment, unmarkReimbursable, updateTransaction,
   type TxDraft,
@@ -339,5 +339,30 @@ describe("amount rounding", () => {
     expect((await a.get("receivables", l.id))!.settledAt).not.toBeNull();
     const u = await updateTransaction(a, t.id, draft({ amount: 0.1 + 0.2 }));
     expect(u.amount).toBe(0.3);
+  });
+});
+
+describe("addReimbursableExpense", () => {
+  it("adds the expense and its reimbursement together", async () => {
+    const { transaction, receivable } = await addReimbursableExpense(a, draft({ amount: 40, note: "Train" }), {
+      who: "Sam", dueDate: "2026-12-31",
+    });
+    expect(transaction).toMatchObject({ reimbursable: true, amount: 40 });
+    expect(receivable).toMatchObject({ who: "Sam", kind: "reimbursement", transactionId: transaction.id, dueDate: "2026-12-31" });
+    expect(await a.get("transactions", transaction.id)).toMatchObject({ reimbursable: true });
+    expect(await bal(bank)).toBe(960);
+  });
+
+  it("rolls everything back when who is empty", async () => {
+    await expect(addReimbursableExpense(a, draft(), { who: "  " })).rejects.toBeInstanceOf(MoneyRuleError);
+    expect(await a.list("transactions")).toHaveLength(0);
+    expect(await a.list("receivables")).toHaveLength(0);
+    expect(await bal(bank)).toBe(1000);
+  });
+
+  it("rolls the expense back when the reimbursement is refused", async () => {
+    await expect(addReimbursableExpense(a, draft({ type: "income" }), { who: "Sam" })).rejects.toBeInstanceOf(MoneyRuleError);
+    expect(await a.list("transactions")).toHaveLength(0);
+    expect(await bal(bank)).toBe(1000);
   });
 });

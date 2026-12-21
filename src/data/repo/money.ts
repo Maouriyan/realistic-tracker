@@ -114,6 +114,21 @@ export async function addTransaction(a: StorageAdapter, draft: TxDraft): Promise
   });
 }
 
+/** An expense and its "I'll get this back" entry, written all-or-nothing. */
+export async function addReimbursableExpense(
+  a: StorageAdapter,
+  draft: TxDraft,
+  input: { who: string; dueDate?: string | null },
+): Promise<{ transaction: Row<"transactions">; receivable: Row<"receivables"> }> {
+  return a.transaction(TX_TABLES, async (tx) => {
+    const who = input.who.trim();
+    if (!who) throw new MoneyRuleError("Say who will pay you back");
+    const added = await addTransaction(tx, draft);
+    const receivable = await markReimbursable(tx, added.id, { who, dueDate: input.dueDate });
+    return { transaction: (await tx.get("transactions", added.id))!, receivable };
+  });
+}
+
 export async function updateTransaction(a: StorageAdapter, id: string, input: TxDraft): Promise<Row<"transactions">> {
   const draft = { ...input, amount: round2(input.amount) };
   return a.transaction(TX_TABLES, async (tx) => {

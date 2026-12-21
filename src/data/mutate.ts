@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { DuplicateLabelError } from "@/data/repo/labels";
+import { MoneyRuleError } from "@/data/repo/money";
 
 /**
  * Every UI write goes through here. On failure shows an error toast and returns undefined;
@@ -14,8 +15,8 @@ export async function runWrite<T>(
   try {
     result = await fn();
   } catch (err) {
-    // A clashing label is the user's to fix, so say exactly what clashed.
-    if (err instanceof DuplicateLabelError) {
+    // A clashing label or a broken money rule is the user's to fix, so say exactly what it was.
+    if (err instanceof DuplicateLabelError || err instanceof MoneyRuleError) {
       toast.error(err.message);
       return undefined;
     }

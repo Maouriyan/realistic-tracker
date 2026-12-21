@@ -9,6 +9,7 @@ const { toastFn, toastError } = vi.hoisted(() => {
 vi.mock("sonner", () => ({ toast: toastFn }));
 
 import { runWrite } from "@/data/mutate";
+import { MoneyRuleError } from "@/data/repo/money";
 
 describe("runWrite", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -43,5 +44,13 @@ describe("runWrite", () => {
   it("uses a custom success message with undo", async () => {
     await runWrite("a habit", async () => 1, { undo: async () => {}, success: "Habit archived" });
     expect(toastFn.mock.calls[0][0]).toBe("Habit archived");
+  });
+
+  it("shows a money rule's own message instead of the generic one", async () => {
+    const result = await runWrite("the transaction", async () => {
+      throw new MoneyRuleError("Remove the payments recorded against this first");
+    });
+    expect(result).toBeUndefined();
+    expect(toastError).toHaveBeenCalledWith("Remove the payments recorded against this first");
   });
 });
