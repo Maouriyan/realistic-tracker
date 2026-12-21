@@ -18,7 +18,14 @@ export function OwedToMe() {
   const [paying, setPaying] = useState<OwedEntry | null>(null);
 
   const open = owedEntries(receivables, payments, today).filter((e) => e.status !== "settled");
-  if (open.length === 0) return <EmptyState>Nothing is owed to you right now.</EmptyState>;
+  if (open.length === 0) {
+    return (
+      <EmptyState>
+        Nothing is owed to you right now. Lent money or expecting a refund?{" "}
+        <Link to="/money" search={{ section: "owed" }} className="underline">Add it on the Money page</Link>.
+      </EmptyState>
+    );
+  }
   const rows = sortOpen(open).slice(0, SHOWN);
 
   return (

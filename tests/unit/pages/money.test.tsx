@@ -275,7 +275,7 @@ describe("Owed to me", () => {
     const owed = within(await region("Owed to me"));
     expect(await owed.findByText("Nothing is owed to you right now.")).toBeInTheDocument();
     await user.click(owed.getByRole("tab", { name: "Settled" }));
-    const row = within(await owed.findByRole("listitem", { name: "Sam owes you" }));
+    const row = within(await owed.findByRole("listitem", { name: "Sam paid you back" }));
     await user.click(row.getByRole("button", { name: "Payments (1)" }));
     await user.click(row.getByRole("button", { name: /^Delete payment/ }));
     await waitFor(async () => expect((await a.list("receivablePayments")).length).toBe(0));

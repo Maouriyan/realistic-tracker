@@ -19,8 +19,14 @@ export function MoodPixels() {
     <Panel title="Year in pixels">
       <Stepper what="year" label={String(year)} onPrev={() => setYear(year - 1)} onNext={() => setYear(year + 1)} />
       {moods.length === 0 && <EmptyState>No mood logged in {year}. Pick a face on the Day page and it will show up here.</EmptyState>}
+      {/* The 365 squares are decorative for screen readers (hover titles stay); this line is their summary. */}
+      <p id="mood-pixels-summary" className="sr-only">
+        {moods.length === 0
+          ? `No mood logged in ${year}.`
+          : `${moods.length} ${moods.length === 1 ? "day" : "days"} logged in ${year}, average mood ${fmt.number(moods.reduce((s, m) => s + m.score, 0) / moods.length, 1)} out of 5. Colours: red is 1, green is 5.`}
+      </p>
       <div className="overflow-x-auto">
-        <div role="group" aria-label={`Mood by day, ${year}`} className="min-w-[32rem] space-y-0.5">
+        <div role="group" aria-label={`Mood by day, ${year}`} aria-describedby="mood-pixels-summary" className="min-w-[32rem] space-y-0.5">
           {Array.from({ length: 12 }, (_, m) => {
             const days = new Date(year, m + 1, 0).getDate();
             return (
@@ -32,7 +38,7 @@ export function MoodPixels() {
                   const title = `${fmt.date(date, "short")}: ${score ?? "not logged"}`;
                   return (
                     <span
-                      key={date} data-pixel data-filled={score !== undefined} role="img" aria-label={title} title={title}
+                      key={date} data-pixel data-filled={score !== undefined} aria-hidden="true" title={title}
                       className={`aspect-square rounded-sm ${score === undefined ? "bg-muted/60" : ""} ${date === toDateStr(new Date()) ? "ring-1 ring-ring" : ""}`}
                       style={score === undefined ? undefined : { backgroundColor: SCORE_COLORS[score - 1] }}
                     />

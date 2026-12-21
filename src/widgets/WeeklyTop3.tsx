@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useDerived, useSettings } from "@/data/hooks";
 import { listWeekTasks } from "@/data/repo/week";
@@ -13,8 +14,19 @@ export function WeeklyTop3() {
   });
 
   if (!data) return null;
-  if (!data.group || data.tasks.length === 0) {
-    return <EmptyState>No weekly tasks yet. Add this week&apos;s tasks on the Week page.</EmptyState>;
+  if (!data.group) {
+    return (
+      <EmptyState>
+        No weekly groups yet. <Link to="/settings" className="underline">Add one in Settings</Link>, then fill it on the Week page.
+      </EmptyState>
+    );
+  }
+  if (data.tasks.length === 0) {
+    return (
+      <EmptyState>
+        Nothing in {data.group.label} this week yet. <Link to="/week" className="underline">Add tasks on the Week page</Link>.
+      </EmptyState>
+    );
   }
   const undone = data.tasks.filter((t) => !t.done).slice(0, 3);
   if (undone.length === 0) return <EmptyState>All done in {data.group.label} this week. Nice work.</EmptyState>;

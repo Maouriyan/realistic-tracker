@@ -73,7 +73,7 @@ export function OwedToMe({ today }: { today: DateStr }) {
     const isOpen = expanded.has(r.id);
     return (
       <li
-        key={r.id} aria-label={`${who} owes you`}
+        key={r.id} aria-label={e.status === "settled" ? `${who} paid you back` : `${who} owes you`}
         className={`space-y-2 rounded-md border p-3 ${e.status === "overdue" ? "border-destructive bg-destructive/5" : ""}`}
       >
         <div className="flex flex-wrap items-center gap-2">

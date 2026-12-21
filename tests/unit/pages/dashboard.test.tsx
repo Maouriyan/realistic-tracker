@@ -173,9 +173,9 @@ describe("widgets", () => {
   it("empty widgets say what to do next", async () => {
     const a = await setup();
     await open(a);
-    expect(await (await widget("Owed to me")).findByText("Nothing is owed to you right now.")).toBeInTheDocument();
+    expect(await (await widget("Owed to me")).findByText(/Nothing is owed to you right now\./)).toBeInTheDocument();
     expect((await widget("Accounts")).getByText(/No accounts yet/)).toBeInTheDocument();
-    expect((await widget("Weekly top 3")).getByText(/No weekly tasks yet/)).toBeInTheDocument();
+    expect((await widget("Weekly top 3")).getByText(/Nothing in .* this week yet/)).toBeInTheDocument();
     expect((await widget("Now & next")).getByText(/No task blocks today/)).toBeInTheDocument();
     expect((await widget("Balance")).getByText(/No balance noted yet/)).toBeInTheDocument();
     expect((await widget("Habit streaks")).getByText(/No habits yet/)).toBeInTheDocument();

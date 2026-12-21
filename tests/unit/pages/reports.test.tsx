@@ -46,6 +46,8 @@ describe("Reports page", () => {
     const grid = await screen.findByRole("group", { name: "Mood by day, 2026" });
     await waitFor(() => expect(grid.querySelectorAll("[data-filled='true']")).toHaveLength(2));
     expect(grid.querySelectorAll("[data-pixel]")).toHaveLength(365);
+    expect(grid.querySelectorAll("[role='img']")).toHaveLength(0); // one summary instead of 365 labelled cells
+    expect(grid).toHaveAccessibleDescription("2 days logged in 2026, average mood 3.0 out of 5. Colours: red is 1, green is 5.");
     expect(within(grid).getByTitle("21 Dec: 4")).toBeInTheDocument();
     expect(within(grid).getByTitle("5 Mar: 2")).toBeInTheDocument();
     expect(container.querySelectorAll("[data-filled='false']")).toHaveLength(363);

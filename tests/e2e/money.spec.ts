@@ -80,7 +80,7 @@ test("lend Sam 300, then record the payment back", async ({ page }) => {
   await expect(accountRow(page, "Main bank")).toContainText("$800.00");
   await expect(netWorth(page)).toContainText("$800.00");
   await owed.getByRole("tab", { name: "Settled" }).click();
-  await expect(owed.getByRole("listitem", { name: "Sam owes you" })).toBeVisible();
+  await expect(owed.getByRole("listitem", { name: "Sam paid you back" })).toBeVisible();
 });
 
 test("sections appear in order with Owed to me right after the summary", async ({ page }) => {

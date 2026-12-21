@@ -28,7 +28,8 @@ export function HoursReport({ range, onRange }: { range: DateRange; onRange: (r:
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={totals} dataKey="hours" nameKey="label" outerRadius="85%">
-                      {totals.map((t) => <Cell key={t.id} fill={t.color} />)}
+                      {/* Recharts forces role="img" on every slice, so each one needs its own name. */}
+                      {totals.map((t) => <Cell key={t.id} fill={t.color} aria-label={`${t.label}: ${hoursText(t.hours)}`} />)}
                     </Pie>
                     <Tooltip formatter={(v) => hoursText(Number(v))} />
                   </PieChart>
