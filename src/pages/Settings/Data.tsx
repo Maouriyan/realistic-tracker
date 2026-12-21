@@ -10,8 +10,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useAdapter, useFormatters, useSettings } from "@/data/hooks";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { useAdapter, useDerived, useFormatters, useSettings } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
+import { deleteImportBatch, listImportBatches, type ImportBatch } from "@/data/repo/bankImport";
 
 const RESET_WORD = "RESET";
 
@@ -43,6 +45,51 @@ function ResetDialog({ open, onOpenChange, onReset }: { open: boolean; onOpenCha
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+const RECENT_IMPORTS = 10;
+const rowsText = (n: number) => `${n} ${n === 1 ? "transaction" : "transactions"}`;
+
+/** The newest bank imports still here, each removable (with its balance changes) after a confirm. */
+function RecentBankImports() {
+  const adapter = useAdapter();
+  const fmt = useFormatters();
+  const { data } = useDerived(["transactions", "accounts"], ["import batches"], listImportBatches);
+  const [removing, setRemoving] = useState<ImportBatch | null>(null);
+  const batches = (data ?? []).slice(0, RECENT_IMPORTS);
+  if (batches.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <h4 className="text-sm font-medium">Recent bank imports</h4>
+      <ul aria-label="Recent bank imports" className="divide-y divide-border rounded-md border border-border text-sm">
+        {batches.map((b) => (
+          <li key={b.batchId} className="flex items-center gap-2 px-3 py-2">
+            <span className="mr-auto">
+              {fmt.dateTime(new Date(b.at))} · {b.accounts.join(", ") || "No account"} · {rowsText(b.count)}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => setRemoving(b)}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(o) => { if (!o) setRemoving(null); }}
+        title="Remove this import?"
+        description={
+          removing
+            ? `This removes the ${rowsText(removing.count)} it added and moves the balance back. Rules and the saved columns stay.`
+            : ""
+        }
+        confirmLabel="Remove import"
+        destructive
+        onConfirm={() => {
+          const b = removing;
+          setRemoving(null);
+          if (b) void runWrite("the import removal", () => deleteImportBatch(adapter, b.batchId), { success: "Import removed" });
+        }}
+      />
+    </div>
   );
 }
 
@@ -95,6 +142,7 @@ export function Data() {
           <Button variant="outline" onClick={() => setCalendarOpen(true)}>Import calendar</Button>
           <Button variant="outline" onClick={() => setBankOpen(true)}>Import bank CSV</Button>
         </div>
+        <RecentBankImports />
       </section>
 
       <section aria-label="Reset" className="space-y-2">

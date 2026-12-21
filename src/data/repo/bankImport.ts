@@ -3,7 +3,7 @@ import { uuid } from "../ids";
 import type { Row, TableName } from "../schema";
 import type { BankMapping } from "@/imports/bankCsv";
 import { rowKey } from "@/imports/rowKey";
-import { addTransaction, type TxDraft } from "./money";
+import { addTransaction, deleteTransaction, type TxDraft } from "./money";
 import { createImportRule } from "./setup";
 
 const TABLES: TableName[] = [
@@ -64,4 +64,37 @@ export async function applyBankImport(
     );
     return { added, skipped: input.drafts.length - added, rules, batchId };
   });
+}
+
+/**
+ * Undo of a bank import: removes every transaction of the batch in one transaction, each through
+ * deleteTransaction, so balances move back. If any can't be removed (a row marked to get back
+ * that already has payments), nothing changes. Rules and the saved mapping stay.
+ */
+export async function deleteImportBatch(a: StorageAdapter, importBatchId: string): Promise<{ removed: number }> {
+  return a.transaction(TABLES, async (tx) => {
+    const rows = (await tx.list("transactions")).filter((t) => t.importBatchId === importBatchId);
+    for (const t of rows) await deleteTransaction(tx, t.id);
+    return { removed: rows.length };
+  });
+}
+
+export type ImportBatch = { batchId: string; at: string; accounts: string[]; count: number };
+
+/** Bank imports still present, newest first: when (the first row's createdAt), which accounts, how many rows. */
+export async function listImportBatches(a: StorageAdapter): Promise<ImportBatch[]> {
+  const [txs, accounts] = await Promise.all([a.list("transactions"), a.list("accounts")]);
+  const names = new Map(accounts.map((x) => [x.id, x.name]));
+  const batches = new Map<string, { at: string; accounts: Set<string>; count: number }>();
+  for (const t of txs) {
+    if (!t.importBatchId) continue;
+    const b = batches.get(t.importBatchId) ?? { at: t.createdAt, accounts: new Set<string>(), count: 0 };
+    if (t.createdAt < b.at) b.at = t.createdAt;
+    if (t.accountId) b.accounts.add(names.get(t.accountId) ?? "");
+    b.count++;
+    batches.set(t.importBatchId, b);
+  }
+  return [...batches]
+    .map(([batchId, b]) => ({ batchId, at: b.at, accounts: [...b.accounts].filter(Boolean).sort(), count: b.count }))
+    .sort((x, y) => y.at.localeCompare(x.at) || x.batchId.localeCompare(y.batchId));
 }

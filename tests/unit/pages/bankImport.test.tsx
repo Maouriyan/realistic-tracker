@@ -214,4 +214,41 @@ describe("Bank import dialog", () => {
     await act(async () => release());
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Next" })).toBeEnabled());
   });
+
+  it("the import toast has an Undo that removes the import and moves the balance back", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    // Two rows, so this toast's text is its own (toasts from earlier tests may linger).
+    const two = new File(["Date,Description,Amount\n2026-12-01,UNDO A,-10\n2026-12-02,UNDO B,-15\n"], "two.csv", { type: "text/csv" });
+    await chooseFile(user, dialog, two, account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await adapter.list("transactions")).toHaveLength(2);
+    expect((await adapter.get("accounts", account!.id))!.balance).toBe(475);
+    const toastEl = (await screen.findByText("Imported 2 transactions")).closest("li") as HTMLElement;
+    await user.click(within(toastEl).getByRole("button", { name: "Undo" }));
+    await waitFor(async () => expect(await adapter.list("transactions")).toHaveLength(0));
+    expect((await adapter.get("accounts", account!.id))!.balance).toBe(500);
+    expect(await screen.findByText("Import removed")).toBeInTheDocument();
+  });
+
+  it("Settings → Data lists recent bank imports, and Remove asks first", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    await chooseFile(user, dialog, "signed.csv", account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const recent = await screen.findByRole("list", { name: "Recent bank imports" });
+    const item = within(recent).getByRole("listitem");
+    expect(item).toHaveTextContent("Main bank");
+    expect(item).toHaveTextContent("5 transactions");
+    await user.click(within(item).getByRole("button", { name: "Remove" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("This removes the 5 transactions it added and moves the balance back.");
+    await user.click(within(confirm).getByRole("button", { name: "Remove import" }));
+    await waitFor(async () => expect(await adapter.list("transactions")).toHaveLength(0));
+    expect((await adapter.get("accounts", account!.id))!.balance).toBe(500);
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Recent bank imports" })).not.toBeInTheDocument());
+  });
 });

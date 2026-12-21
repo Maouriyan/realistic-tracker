@@ -8,6 +8,8 @@ Everything stays in your own browser. There is no account, no server and no sign
 - **Use it online:** https://realistic-tracker.pages.dev/app/ (installable as an app from the browser menu)
 - **Download one file:** https://realistic-tracker.pages.dev/realistic-tracker.html (open it in a browser; it works offline)
 
+On iPhone, add it to your Home Screen before you start: the Home Screen app keeps its own data, separate from Safari. The downloaded file also keeps its own data, separate from the online app. Use a backup (**Settings → Data**) to move between them.
+
 ## Privacy
 
 Your data never leaves your device.

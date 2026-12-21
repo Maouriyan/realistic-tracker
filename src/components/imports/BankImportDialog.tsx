@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
-import { applyBankImport } from "@/data/repo/bankImport";
+import { applyBankImport, deleteImportBatch } from "@/data/repo/bankImport";
 import type { BankMapping, BankRow } from "@/imports/bankCsv";
 import { rowKey } from "@/imports/rowKey";
 
@@ -187,13 +187,24 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     );
     setApplying(false);
     if (!done) return;
-    const { added, skipped, rules: savedRules } = done;
+    const { added, skipped, rules: savedRules, batchId } = done;
     const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-    toast.success(
+    const message =
       `Imported ${noun(added, "transaction", "transactions")}` +
-        (skipped ? `, skipped ${skipped} already imported` : "") +
-        (savedRules ? ` and saved ${noun(savedRules, "rule", "rules")}` : ""),
-    );
+      (skipped ? `, skipped ${skipped} already imported` : "") +
+      (savedRules ? ` and saved ${noun(savedRules, "rule", "rules")}` : "");
+    if (added > 0) {
+      // Undo takes the transactions back out (balances too); kept rules and the mapping stay.
+      toast.success(message, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void runWrite("the import removal", () => deleteImportBatch(adapter, batchId), { success: "Import removed" }),
+        },
+      });
+    } else {
+      toast.success(message);
+    }
     onOpenChange(false);
   };
 

@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StorageAdapter } from "@/data/adapter";
-import { applyBankImport } from "@/data/repo/bankImport";
-import { createAccount, type TxDraft } from "@/data/repo/money";
+import { applyBankImport, deleteImportBatch, listImportBatches } from "@/data/repo/bankImport";
+import { addTransaction, createAccount, markReimbursable, recordPayment, type TxDraft } from "@/data/repo/money";
 import { createImportRule } from "@/data/repo/setup";
 import { parseStoredMapping, type BankMapping } from "@/imports/bankCsv";
 import { ADAPTERS } from "./adapters";
@@ -94,5 +94,53 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
     });
     expect([second.added, second.skipped]).toEqual([2, 0]);
     expect(await a.list("transactions")).toHaveLength(3);
+  });
+
+  describe("undoing an import", () => {
+    it("deleteImportBatch removes just that batch and reverses its balance changes", async () => {
+      await addTransaction(a, draft({ importHash: null, amount: 5 }));
+      const first = await applyBankImport(a, { drafts: [draft({ importHash: "h1", amount: 30 })], newRules: [], bankName: "B", mapping });
+      const second = await applyBankImport(a, {
+        drafts: [draft({ importHash: "h2", amount: 40 }), draft({ importHash: "h3", amount: 200, type: "income" })],
+        newRules: [], bankName: "B", mapping,
+      });
+      expect((await a.get("accounts", bank))!.balance).toBe(1125);
+      expect(await deleteImportBatch(a, second.batchId)).toEqual({ removed: 2 });
+      expect((await a.get("accounts", bank))!.balance).toBe(965);
+      const left = await a.list("transactions");
+      expect(left).toHaveLength(2);
+      expect(left.filter((t) => t.importBatchId === first.batchId)).toHaveLength(1);
+    });
+
+    it("refuses, changing nothing, when a row was marked to get back and has payments", async () => {
+      const { batchId } = await applyBankImport(a, {
+        drafts: [draft({ importHash: "h1", amount: 30 }), draft({ importHash: "h2", amount: 20 })], newRules: [], bankName: "B", mapping,
+      });
+      const t = (await a.list("transactions")).find((x) => x.importHash === "h1")!;
+      const r = await markReimbursable(a, t.id, { who: "Work" });
+      await recordPayment(a, r.id, { amount: 10, date: "2026-12-11", toAccountId: null, note: "" });
+      await expect(deleteImportBatch(a, batchId)).rejects.toThrow();
+      expect(await a.list("transactions")).toHaveLength(2);
+      expect((await a.get("accounts", bank))!.balance).toBe(950);
+    });
+
+    it("listImportBatches lists recent imports, newest first, with account and row count", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-12-10T09:00:00Z"));
+        const one = await applyBankImport(a, { drafts: [draft({ importHash: "h1" })], newRules: [], bankName: "B", mapping });
+        vi.setSystemTime(new Date("2026-12-12T09:00:00Z"));
+        const two = await applyBankImport(a, {
+          drafts: [draft({ importHash: "h2" }), draft({ importHash: "h3" })], newRules: [], bankName: "B", mapping,
+        });
+        await addTransaction(a, draft({ importHash: null }));
+        expect(await listImportBatches(a)).toEqual([
+          { batchId: two.batchId, at: "2026-12-12T09:00:00.000Z", accounts: ["Bank"], count: 2 },
+          { batchId: one.batchId, at: "2026-12-10T09:00:00.000Z", accounts: ["Bank"], count: 1 },
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

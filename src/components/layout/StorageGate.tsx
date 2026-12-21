@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StorageUnavailableError } from "@/data/adapter";
 import { useAdapter } from "@/data/hooks";
+import { StoragePersistedContext } from "@/data/persistence";
 
 type State = { kind: "loading" } | { kind: "ready" } | { kind: "refused" } | { kind: "error"; message: string };
 
@@ -20,7 +21,9 @@ function Screen({ title, children }: { title: string; children: ReactNode }) {
 export function StorageGate({ children }: { children: ReactNode }) {
   const adapter = useAdapter();
   const [state, setState] = useState<State>({ kind: "loading" });
-  const persistRequested = useRef(false);
+  // Asked once per launch; kept so a re-run effect (StrictMode) still hears the answer.
+  const persistAsked = useRef<Promise<boolean> | null>(null);
+  const [persisted, setPersisted] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -28,10 +31,10 @@ export function StorageGate({ children }: { children: ReactNode }) {
       () => {
         if (cancelled) return;
         setState({ kind: "ready" });
-        if (!persistRequested.current) {
-          persistRequested.current = true;
-          void adapter.requestPersistence();
-        }
+        persistAsked.current ??= adapter.requestPersistence().catch(() => false);
+        void persistAsked.current.then((granted) => {
+          if (!cancelled) setPersisted(granted);
+        });
       },
       (err: unknown) => {
         if (cancelled) return;
@@ -75,5 +78,5 @@ export function StorageGate({ children }: { children: ReactNode }) {
       </Screen>
     );
   }
-  return <>{children}</>;
+  return <StoragePersistedContext.Provider value={persisted}>{children}</StoragePersistedContext.Provider>;
 }
