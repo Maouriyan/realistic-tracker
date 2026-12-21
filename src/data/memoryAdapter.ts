@@ -20,8 +20,15 @@ interface Root {
   queue: Promise<unknown>;
 }
 
-function build(root: Root, tx: { data: Data; changed: Set<TableName> } | null): StorageAdapter {
+function build(root: Root, tx: { data: Data; changed: Set<TableName>; tables: Set<TableName> } | null): StorageAdapter {
   const data = () => (tx ? tx.data : root.data);
+  /** Like Dexie, a transaction may only touch the tables it declared (reads and writes). */
+  const guard = (...tables: TableName[]) => {
+    if (!tx) return;
+    for (const t of tables) {
+      if (!tx.tables.has(t)) throw new Error(`Table ${t} is not part of this transaction`);
+    }
+  };
 
   const emit = (tables: TableName[]) => {
     const changed = [...new Set(tables)];
@@ -49,15 +56,18 @@ function build(root: Root, tx: { data: Data; changed: Set<TableName> } | null): 
   const adapter: StorageAdapter = {
     async open() {},
     async list<T extends TableName>(table: T, filter?: Filter<T>) {
+      guard(table);
       const rows = structuredClone([...data()[table].values()]) as Row<T>[];
       return applyFilter(rows, filter);
     },
     async get<T extends TableName>(table: T, id: string) {
+      guard(table);
       const v = data()[table].get(id);
       return v === undefined ? undefined : (structuredClone(v) as Row<T>);
     },
     put(table, row) {
       return write(() => {
+        guard(table);
         const v = validateRow(table, row);
         data()[table].set(v.id, v);
         touch([table]);
@@ -65,30 +75,35 @@ function build(root: Root, tx: { data: Data; changed: Set<TableName> } | null): 
     },
     putMany(table, rows) {
       return write(() => {
+        guard(table);
         const parsed = rows.map((r) => validateRow(table, r));
         for (const v of parsed) data()[table].set(v.id, v);
-        touch([table]);
+        if (parsed.length) touch([table]);
       });
     },
     delete(table, id) {
       return write(() => {
+        guard(table);
         data()[table].delete(id);
         touch([table]);
       });
     },
     deleteMany(table, ids) {
       return write(() => {
+        guard(table);
         for (const id of ids) data()[table].delete(id);
-        touch([table]);
+        if (ids.length) touch([table]);
       });
     },
     async snapshot() {
+      guard(...TABLES);
       const snap = emptySnapshot() as Record<TableName, unknown[]>;
       for (const t of TABLES) snap[t] = await adapter.list(t);
       return snap as unknown as Snapshot;
     },
     replaceAll(snapshot) {
       return write(() => {
+        guard(...TABLES);
         const valid = validateSnapshot(snapshot);
         const next = emptyData();
         for (const t of TABLES) for (const r of valid[t]) next[t].set(r.id, r);
@@ -97,10 +112,10 @@ function build(root: Root, tx: { data: Data; changed: Set<TableName> } | null): 
         touch([...TABLES]);
       });
     },
-    transaction<R>(_tables: TableName[], fn: (t: StorageAdapter) => Promise<R>): Promise<R> {
+    transaction<R>(tables: TableName[], fn: (t: StorageAdapter) => Promise<R>): Promise<R> {
       if (tx) return fn(adapter);
       return write(async () => {
-        const inner = { data: cloneData(root.data), changed: new Set<TableName>() };
+        const inner = { data: cloneData(root.data), changed: new Set<TableName>(), tables: new Set(tables) };
         const result = await fn(build(root, inner));
         root.data = inner.data;
         emit([...inner.changed]);

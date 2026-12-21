@@ -138,6 +138,7 @@ class DexieAdapter implements StorageAdapter {
 
   async putMany<T extends TableName>(table: T, rows: Row<T>[]): Promise<void> {
     const parsed = rows.map((r) => validateRow(table, r));
+    if (parsed.length === 0) return;
     await this.table(table).bulkPut(parsed);
     this.touched([table]);
   }
@@ -148,6 +149,7 @@ class DexieAdapter implements StorageAdapter {
   }
 
   async deleteMany(table: TableName, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
     await (this.db.table(table) as Table<unknown, string>).bulkDelete(ids);
     this.touched([table]);
   }

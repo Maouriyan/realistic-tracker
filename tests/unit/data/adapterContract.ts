@@ -129,6 +129,35 @@ export function runAdapterContract(make: () => Promise<StorageAdapter>) {
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it("transaction touching an undeclared table rejects and leaves storage unchanged", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await expect(
+        a.transaction(["categories"], async (tx) => {
+          await tx.put("categories", category("c1"));
+          await tx.put("habits", habit("h1"));
+        }),
+      ).rejects.toThrow();
+      expect(await a.list("categories")).toEqual([]);
+      expect(await a.list("habits")).toEqual([]);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("transaction reading an undeclared table rejects", async () => {
+      const a = await fresh();
+      await expect(a.transaction(["categories"], (tx) => tx.list("habits"))).rejects.toThrow();
+    });
+
+    it("empty putMany/deleteMany do not notify", async () => {
+      const a = await fresh();
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await a.putMany("habits", []);
+      await a.deleteMany("habits", []);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
     it("replaceAll replaces every table", async () => {
       const a = await fresh();
       await a.put("habits", habit("old"));
