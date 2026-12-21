@@ -337,7 +337,7 @@ export async function deleteForever(a: StorageAdapter, table: SetupTable, id: st
 // ---- preferences ----
 
 export type SettingsPatch = Partial<
-  Pick<Row<"settings">, "appName" | "currency" | "locale" | "weightUnit" | "weekStart" | "clock" | "theme" | "backupReminderDays">
+  Pick<Row<"settings">, "appName" | "currency" | "locale" | "weightUnit" | "weekStart" | "clock" | "theme" | "backupReminderDays" | "lastBackupAt">
 >;
 
 export async function updateSettings(a: StorageAdapter, patch: SettingsPatch): Promise<void> {
