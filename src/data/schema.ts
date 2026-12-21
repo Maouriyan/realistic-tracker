@@ -32,17 +32,38 @@ const isoTs = z.string().min(1);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "must be HH:mm");
 const money = z.number().finite().positive();
 const sortOrder = z.number().int();
+const currencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, "must be a 3-letter uppercase ISO code")
+  .refine((c) => {
+    try {
+      new Intl.NumberFormat("en", { style: "currency", currency: c });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "unknown currency");
+const localeTag = z.string().refine((l) => {
+  try {
+    return Intl.getCanonicalLocales(l).length === 1;
+  } catch {
+    return false;
+  }
+}, "must be a valid locale such as en-US");
 const layoutItems = z.array(
   z.object({ i: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
 );
-const base = { id: z.string().min(1), createdAt: isoTs, updatedAt: isoTs };
-const obj = <T extends z.ZodRawShape>(shape: T) => z.object({ ...base, ...shape });
+const stamps = { createdAt: isoTs, updatedAt: isoTs };
+const obj = <T extends z.ZodRawShape>(shape: T) => z.object({ id: z.string().min(1), ...stamps, ...shape });
+/** Singleton tables have a fixed id. */
+const singleton = <I extends string, T extends z.ZodRawShape>(id: I, shape: T) =>
+  z.object({ id: z.literal(id), ...stamps, ...shape });
 
 const defs = {
-  settings: obj({
+  settings: singleton("settings", {
     appName: z.string().min(1),
-    currency: z.string().min(3),
-    locale: z.string().min(2),
+    currency: currencyCode,
+    locale: localeTag,
     weightUnit: z.enum(["kg", "lb"]),
     weekStart: z.enum(["mon", "sun"]),
     clock: z.enum(["12h", "24h"]),
@@ -117,8 +138,8 @@ const defs = {
     accountId: z.string().min(1).nullable(),
     toAccountId: z.string().min(1).nullable(),
     note: z.string(),
-    importBatchId: z.string().nullable().optional(),
-    importHash: z.string().nullable().optional(),
+    importBatchId: z.string().nullable().default(null),
+    importHash: z.string().nullable().default(null),
   }).superRefine((t, ctx) => {
     if (t.type !== "transfer") return;
     if (!t.accountId) {
@@ -170,7 +191,7 @@ const defs = {
     sortOrder,
   }),
   journal: obj({ date: dateStr, text: z.string() }),
-  dashboardLayout: obj({
+  dashboardLayout: singleton("layout", {
     layouts: z.object({
       lg: layoutItems,
       md: layoutItems,

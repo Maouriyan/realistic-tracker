@@ -34,7 +34,8 @@ describe("schema", () => {
   it("transactions: defaults and nullable optionals", () => {
     const r = schemas.transactions.parse(tx);
     expect(r.reimbursable).toBe(false);
-    expect(r.importBatchId ?? null).toBeNull();
+    expect(r.importBatchId).toBeNull();
+    expect(r.importHash).toBeNull();
     expect(() => schemas.transactions.parse({ ...tx, amount: 0 })).toThrow();
   });
 
@@ -90,6 +91,28 @@ describe("schema", () => {
     expect(schemas.settings.parse(s).schemaVersion).toBe(1);
     expect(() => schemas.settings.parse({ ...s, theme: "blue" })).toThrow();
     expect(() => schemas.settings.parse({ ...s, weekStart: "tue" })).toThrow();
+  });
+
+  it("settings: id must be 'settings'; currency and locale must be usable by Intl", () => {
+    const s = {
+      ...base, id: "settings", appName: "RT", currency: "INR", locale: "en-IN",
+      weightUnit: "kg", weekStart: "mon", clock: "24h", theme: "system", backupReminderDays: 7,
+      lastBackupAt: null, onboarded: false, schemaVersion: 1, firstUsedAt: null, backupSnoozedUntil: null,
+    };
+    expect(() => schemas.settings.parse({ ...s, id: "other" })).toThrow();
+    for (const currency of ["ABCD", "us dollar", "usd"]) {
+      expect(() => schemas.settings.parse({ ...s, currency }), currency).toThrow();
+    }
+    for (const locale of ["en_US", "not a locale", ""]) {
+      expect(() => schemas.settings.parse({ ...s, locale }), locale).toThrow();
+    }
+    expect(schemas.settings.parse({ ...s, currency: "USD", locale: "en-US" }).currency).toBe("USD");
+  });
+
+  it("dashboardLayout: id must be 'layout'", () => {
+    const l = { ...base, id: "layout", layouts: { lg: [], md: [], sm: [], xs: [] }, hidden: [] };
+    expect(schemas.dashboardLayout.parse(l).id).toBe("layout");
+    expect(() => schemas.dashboardLayout.parse({ ...l, id: "x" })).toThrow();
   });
 
   it("accounts: kind enum excludes owed_to_me", () => {
