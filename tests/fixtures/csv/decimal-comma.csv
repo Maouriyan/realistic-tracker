@@ -1,0 +1,4 @@
+Buchungstag;Wertstellung;Buchungstext;Verwendungszweck;Betrag;Waehrung
+01.12.2026;01.12.2026;Lastschrift;"REWE Markt GmbH; Filiale 123";-45,67;EUR
+02.12.2026;02.12.2026;Gehalt;Müller & Söhne GmbH Gehalt Dezember;"2.350,00";EUR
+15.12.2026;15.12.2026;Überweisung;Miete Dezember;-1.234,56;EUR

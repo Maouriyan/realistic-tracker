@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { StorageAdapter } from "@/data/adapter";
+import { applyBankImport } from "@/data/repo/bankImport";
+import { createAccount, type TxDraft } from "@/data/repo/money";
+import { createImportRule } from "@/data/repo/setup";
+import { parseStoredMapping, type BankMapping } from "@/imports/bankCsv";
+import { ADAPTERS } from "./adapters";
+
+const mapping: BankMapping = {
+  skipRows: 0, dateColumn: "Date", dateFormat: "YYYY-MM-DD", amountMode: "signed", amountColumn: "Amount",
+  negativeIsExpense: true, descriptionColumn: "Description", decimalSeparator: ".",
+};
+
+describe.each(ADAPTERS)("%s adapter", (_name, make) => {
+  let a: StorageAdapter;
+  let bank: string;
+  const draft = (over: Partial<TxDraft> = {}): TxDraft => ({
+    date: "2026-12-10", amount: 10, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: bank,
+    toAccountId: null, note: "x", importBatchId: null, importHash: "aaaaaaaa", ...over,
+  });
+
+  beforeEach(async () => {
+    a = make();
+    bank = (await createAccount(a, { name: "Bank", kind: "bank", balance: 1000 })).id;
+  });
+
+  it("adds every row through the money rules, under one batch id, and moves the balance", async () => {
+    const result = await applyBankImport(a, {
+      drafts: [draft({ importHash: "h1", amount: 30 }), draft({ importHash: "h2", amount: 100, type: "income" })],
+      newRules: [], bankName: "My Bank", mapping,
+    });
+    expect(result.added).toBe(2);
+    const txs = await a.list("transactions");
+    expect(txs.map((t) => t.importHash).sort()).toEqual(["h1", "h2"]);
+    expect(new Set(txs.map((t) => t.importBatchId)).size).toBe(1);
+    expect(txs[0].importBatchId).toBe(result.batchId);
+    expect((await a.get("accounts", bank))!.balance).toBe(1070);
+  });
+
+  it("saves new rules once per keyword and upserts the mapping by bank name", async () => {
+    await createImportRule(a, { source: "bank", match: "Swiggy", targetId: "food" });
+    await applyBankImport(a, {
+      drafts: [draft()], bankName: " My Bank ", mapping,
+      newRules: [{ match: "swiggy", targetId: "other" }, { match: "uber", targetId: "travel" }, { match: "UBER", targetId: "x" }],
+    });
+    expect((await a.list("importRules")).map((r) => r.match).sort()).toEqual(["Swiggy", "uber"]);
+
+    await applyBankImport(a, { drafts: [draft({ importHash: "h9" })], newRules: [], bankName: "my bank", mapping: { ...mapping, skipRows: 3 } });
+    const saved = await a.list("importMappings");
+    expect(saved).toHaveLength(1);
+    expect(saved[0].bankName).toBe("My Bank");
+    expect(parseStoredMapping(saved[0].mapping).skipRows).toBe(3);
+  });
+
+  it("writes nothing when one row fails", async () => {
+    await expect(
+      applyBankImport(a, {
+        drafts: [draft({ importHash: "h1" }), draft({ importHash: "h2", accountId: "gone" })],
+        newRules: [{ match: "uber", targetId: "travel" }], bankName: "My Bank", mapping,
+      }),
+    ).rejects.toThrow();
+    expect(await a.list("transactions")).toEqual([]);
+    expect(await a.list("importRules")).toEqual([]);
+    expect(await a.list("importMappings")).toEqual([]);
+    expect((await a.get("accounts", bank))!.balance).toBe(1000);
+  });
+});
