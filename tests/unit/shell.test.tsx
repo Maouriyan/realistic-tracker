@@ -3,16 +3,21 @@ import { describe, expect, it } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { App } from "@/App";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
+import { seedStarterSet } from "@/data/repo/setup";
+import { guessDefaults } from "@/data/localeDefaults";
 
 const NAV = ["Dashboard", "Day", "Week", "Calendar", "Journal", "Money", "Reports", "Settings"];
 
-function renderApp(path = "/dashboard") {
-  return render(<App adapter={createMemoryAdapter()} history={createMemoryHistory({ initialEntries: [path] })} />);
+async function renderApp(path = "/dashboard") {
+  const adapter = createMemoryAdapter();
+  await adapter.open();
+  await seedStarterSet(adapter, "blank", guessDefaults("en-US"));
+  return render(<App adapter={adapter} history={createMemoryHistory({ initialEntries: [path] })} />);
 }
 
 describe("app shell", () => {
   it("renders all eight nav links", async () => {
-    renderApp();
+    await renderApp();
     await screen.findByRole("heading", { name: "Dashboard" });
     for (const name of NAV) {
       expect(screen.getAllByRole("link", { name }).length).toBeGreaterThan(0);
@@ -20,13 +25,13 @@ describe("app shell", () => {
   });
 
   it("shows app name", async () => {
-    renderApp();
+    await renderApp();
     await screen.findByRole("heading", { name: "Dashboard" });
     expect(screen.getAllByText("Realistic Tracker").length).toBeGreaterThan(0);
   });
 
   it("redirects / to the dashboard", async () => {
-    renderApp("/");
+    await renderApp("/");
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
   });
 });

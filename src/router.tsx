@@ -7,6 +7,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { OnboardingGate } from "@/components/layout/OnboardingGate";
 import DashboardPage from "@/pages/Dashboard";
 import DayPage from "@/pages/Day";
 import WeekPage from "@/pages/Week";
@@ -25,7 +26,7 @@ function validateDateSearch(search: Record<string, unknown>): DateSearch {
   return typeof search.date === "string" && DATE_RE.test(search.date) ? { date: search.date } : {};
 }
 
-const rootRoute = createRootRoute({ component: AppShell });
+const rootRoute = createRootRoute({ component: OnboardingGate });
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -35,9 +36,14 @@ const indexRoute = createRoute({
   },
 });
 
+/** Pathless layout route: every page except /welcome renders inside the sidebar shell. */
+const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: AppShell });
+
+const welcomeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/welcome", component: OnboardingPage });
+
 const page = <P extends string>(path: P, component: () => React.JSX.Element, withDate = false) =>
   createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => shellRoute,
     path,
     component,
     ...(withDate ? { validateSearch: validateDateSearch } : {}),
@@ -45,15 +51,17 @@ const page = <P extends string>(path: P, component: () => React.JSX.Element, wit
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  page("/dashboard", DashboardPage),
-  page("/day", DayPage, true),
-  page("/week", WeekPage, true),
-  page("/calendar", CalendarPage, true),
-  page("/journal", JournalPage),
-  page("/money", MoneyPage),
-  page("/reports", ReportsPage),
-  page("/settings", SettingsPage),
-  page("/welcome", OnboardingPage),
+  welcomeRoute,
+  shellRoute.addChildren([
+    page("/dashboard", DashboardPage),
+    page("/day", DayPage, true),
+    page("/week", WeekPage, true),
+    page("/calendar", CalendarPage, true),
+    page("/journal", JournalPage),
+    page("/money", MoneyPage),
+    page("/reports", ReportsPage),
+    page("/settings", SettingsPage),
+  ]),
 ]);
 
 export function createAppRouter(history: RouterHistory = createHashHistory()) {
