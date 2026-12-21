@@ -4,9 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useAdapter, useFormatters, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import {
-  REMOVED_WITH, countDependents, deleteForever, labelKey, unarchiveItem, type SetupTable,
+  REMOVED_WITH, countDependents, deleteForever, type DependentTable, labelKey, unarchiveItem, type SetupTable,
 } from "@/data/repo/setup";
-import type { TableName } from "@/data/schema";
 
 const GROUPS: { table: SetupTable; title: string; noun: string }[] = [
   { table: "categories", title: "Time categories", noun: "category" },
@@ -18,7 +17,7 @@ const GROUPS: { table: SetupTable; title: string; noun: string }[] = [
 ];
 
 /** [singular, plural] as it reads in "This also removes 312 time entries." */
-const PHRASES: Partial<Record<TableName, [string, string]>> = {
+const PHRASES: Partial<Record<DependentTable, [string, string]>> = {
   timeSlots: ["time entry", "time entries"],
   importRules: ["import rule", "import rules"],
   habitLogs: ["habit entry", "habit entries"],
@@ -26,6 +25,7 @@ const PHRASES: Partial<Record<TableName, [string, string]>> = {
   accountLogs: ["balance history entry", "balance history entries"],
   weeklyTasks: ["weekly task", "weekly tasks"],
   transactions: ["transaction", "transactions"],
+  transfers: ["transfer", "transfers"],
   receivables: ["money-owed entry", "money-owed entries"],
   receivablePayments: ["payment received", "payments received"],
 };
@@ -35,7 +35,7 @@ const KEPT_NOTE: Partial<Record<SetupTable, string>> = {
   accounts: "They stay in your records, without an account.",
 };
 
-type Dependents = { table: TableName; count: number }[];
+type Dependents = { table: DependentTable; count: number }[];
 
 function Consequences({ table, deps, number }: { table: SetupTable; deps: Dependents; number: (n: number) => string }) {
   const phrase = (d: Dependents[number]) => `${number(d.count)} ${PHRASES[d.table]?.[d.count === 1 ? 0 : 1] ?? d.table}`;

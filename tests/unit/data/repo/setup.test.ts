@@ -150,16 +150,21 @@ describe("delete forever", () => {
     const into = await addTransaction(a, { ...base, type: "transfer", accountId: sav.id, toAccountId: bank.id });
     const loan = await lendMoney(a, { who: "Sam", amount: 20, reason: "", date: "2026-12-10", fromAccountId: bank.id });
     const pay = await recordPayment(a, loan.id, { date: "2026-12-11", amount: 5, toAccountId: bank.id, note: "" });
+    const income = await addTransaction(a, { ...base, type: "income", accountId: bank.id, toAccountId: null });
     const savingsBefore = (await a.get("accounts", sav.id))!.balance;
+    expect(await countDependents(a, "accounts", bank.id)).toEqual(
+      expect.arrayContaining([{ table: "transactions", count: 2 }, { table: "transfers", count: 2 }]),
+    );
 
     await deleteForever(a, "accounts", bank.id);
 
     expect(await a.get("accounts", bank.id)).toBeUndefined();
     expect(await a.list("accountLogs", { eq: { accountId: bank.id } })).toEqual([]);
     expect(await a.get("transactions", spend.id)).toMatchObject({ type: "expense", accountId: null });
-    // a transfer can't lose an end: it becomes plain income/expense on the surviving account
-    expect(await a.get("transactions", out.id)).toMatchObject({ type: "income", accountId: sav.id, toAccountId: null });
-    expect(await a.get("transactions", into.id)).toMatchObject({ type: "expense", accountId: sav.id, toAccountId: null });
+    expect(await a.get("transactions", income.id)).toMatchObject({ type: "income", accountId: null });
+    // transfers touching the account are gone; the other account's balance is untouched
+    expect(await a.get("transactions", out.id)).toBeUndefined();
+    expect(await a.get("transactions", into.id)).toBeUndefined();
     expect((await a.get("receivables", loan.id))?.fromAccountId).toBeNull();
     expect((await a.get("receivablePayments", pay.id))?.toAccountId).toBeNull();
     expect((await a.get("accounts", sav.id))?.balance).toBe(savingsBefore);

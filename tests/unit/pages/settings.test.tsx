@@ -149,6 +149,22 @@ describe("settings", () => {
     await waitFor(async () => expect((await adapter.get("categories", work.id))?.archived).toBe(false));
   });
 
+  it("delete forever on an account says how many transfers will be removed", async () => {
+    const adapter = await setup();
+    const { createAccount, addTransaction } = await import("@/data/repo/money");
+    const bank = await createAccount(adapter, { name: "Bank", kind: "bank", balance: 100 });
+    const sav = await createAccount(adapter, { name: "Savings", kind: "savings", balance: 0 });
+    await addTransaction(adapter, {
+      date: "2026-12-10", amount: 10, type: "transfer", reimbursable: false, moneyCategoryId: null,
+      accountId: bank.id, toAccountId: sav.id, note: "", importBatchId: null, importHash: null,
+    });
+    await adapter.put("accounts", { ...(await adapter.get("accounts", bank.id))!, archived: true });
+    const user = await open(adapter, "Archived");
+    await user.click((await screen.findByText("Bank")).closest("li")!.querySelector("button:last-child")!);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/This also removes 1 transfer/)).toBeInTheDocument();
+  });
+
   it("import rules: add with a target and delete", async () => {
     const adapter = await setup();
     const cat = (await adapter.list("categories")).find((c) => c.label === "Sleep")!;

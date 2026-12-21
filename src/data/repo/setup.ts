@@ -210,12 +210,14 @@ export const unarchiveItem = (a: StorageAdapter, table: SetupTable, id: string) 
 // ---- delete forever ----
 
 /** Rows in these tables are deleted with their owner; the others are kept and just unlinked. */
-export const REMOVED_WITH: Record<SetupTable, TableName[]> = {
+export type DependentTable = TableName | "transfers";
+
+export const REMOVED_WITH: Record<SetupTable, DependentTable[]> = {
   categories: ["timeSlots", "importRules"],
   habits: ["habitLogs"],
   metrics: ["metricLogs"],
   moneyCategories: ["importRules"],
-  accounts: ["accountLogs"],
+  accounts: ["accountLogs", "transfers"],
   weeklyTaskGroups: ["weeklyTasks"],
 };
 
@@ -233,10 +235,10 @@ export async function countDependents(
   a: StorageAdapter,
   table: SetupTable,
   id: string,
-): Promise<{ table: TableName; count: number }[]> {
+): Promise<{ table: DependentTable; count: number }[]> {
   const tx = loose(a);
   const n = async (t: TableName, eq: Record<string, unknown>) => (await tx.list(t, { eq })).length;
-  let out: { table: TableName; count: number }[];
+  let out: { table: DependentTable; count: number }[];
   switch (table) {
     case "categories":
       out = [
@@ -257,9 +259,15 @@ export async function countDependents(
       ];
       break;
     case "accounts": {
-      const [from, to] = [await tx.list("transactions", { eq: { accountId: id } }), await tx.list("transactions", { eq: { toAccountId: id } })];
+      const txs = [
+        ...(await tx.list("transactions", { eq: { accountId: id } })),
+        ...(await tx.list("transactions", { eq: { toAccountId: id } })),
+      ];
+      const unique = new Map(txs.map((r) => [r.id, r]));
+      const transfers = [...unique.values()].filter((r) => r.type === "transfer").length;
       out = [
-        { table: "transactions", count: new Set([...from, ...to].map((r) => r.id)).size },
+        { table: "transactions", count: unique.size - transfers },
+        { table: "transfers", count: transfers },
         { table: "receivables", count: await n("receivables", { fromAccountId: id }) },
         { table: "receivablePayments", count: await n("receivablePayments", { toAccountId: id }) },
         { table: "accountLogs", count: await n("accountLogs", { accountId: id }) },
@@ -275,8 +283,7 @@ export async function countDependents(
 
 /**
  * Removes the item for good, in one transaction. Dependents either go with it (see REMOVED_WITH)
- * or are kept and unlinked. A transfer can't lose an end, so it becomes a plain income or expense
- * on the account that remains, which leaves that account's balance unchanged.
+ * or are kept and unlinked. Deleting an account also deletes the transfers into or out of it.
  */
 export async function deleteForever(a: StorageAdapter, table: SetupTable, id: string): Promise<void> {
   await a.transaction(TOUCHED[table], async (t) => {
@@ -306,15 +313,13 @@ export async function deleteForever(a: StorageAdapter, table: SetupTable, id: st
         await removeWhere("importRules", { source: "bank", targetId: id });
         break;
       case "accounts": {
-        for (const r of await tx.list("transactions", { eq: { accountId: id } })) {
-          if (r.type === "transfer") {
-            // Lost its source: the money now simply arrived in the destination account.
-            await tx.put("transactions", { ...r, type: "income", accountId: r.toAccountId, toAccountId: null, updatedAt: at });
-          } else await tx.put("transactions", { ...r, accountId: null, updatedAt: at });
-        }
-        for (const r of await tx.list("transactions", { eq: { toAccountId: id } })) {
-          // Lost its destination: the money now simply left the source account.
-          await tx.put("transactions", { ...r, type: "expense", toAccountId: null, updatedAt: at });
+        // A transfer can't exist with one end missing, so those go; the other account's stored
+        // balance is left as it is. Income and expenses stay, just without an account.
+        for (const field of ["accountId", "toAccountId"]) {
+          for (const r of await tx.list("transactions", { eq: { [field]: id } })) {
+            if (r.type === "transfer") await tx.deleteMany("transactions", [r.id]);
+            else await tx.put("transactions", { ...r, [field]: null, updatedAt: at });
+          }
         }
         await unlink("receivables", "fromAccountId");
         await unlink("receivablePayments", "toAccountId");
