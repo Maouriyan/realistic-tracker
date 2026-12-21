@@ -19,3 +19,6 @@ export function sleepMinutes(
   }
   return halves.size * 30;
 }
+
+/** "7 h 30 m" */
+export const formatDuration = (minutes: number): string => `${Math.floor(minutes / 60)} h ${minutes % 60} m`;

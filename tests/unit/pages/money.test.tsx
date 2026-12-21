@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { App } from "@/App";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
@@ -325,5 +325,40 @@ describe("Owed to me", () => {
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.queryByLabelText("Amount")).not.toBeInTheDocument();
     expect(dialog.getByText(/edit the expense/i)).toBeInTheDocument();
+  });
+});
+
+describe("deep link from the dashboard banner", () => {
+  async function openAt(path: string) {
+    const a = await setup();
+    render(<App adapter={a} history={createMemoryHistory({ initialEntries: [path] })} />);
+    await screen.findByRole("heading", { name: "Money", level: 1 });
+  }
+
+  it("?section=owed scrolls the Owed to me section into view", async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this); });
+    try {
+      await openAt("/money?section=owed");
+      await waitFor(() => expect(scrolled).toHaveLength(1));
+      expect(scrolled[0].id).toBe("owed-to-me");
+      expect(scrolled[0]).toBe(await region("Owed to me"));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("without the param nothing scrolls, and an unknown section is ignored", async () => {
+    const spy = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = spy;
+    try {
+      await openAt("/money?section=nope");
+      await region("Owed to me");
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });

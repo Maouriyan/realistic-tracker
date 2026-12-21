@@ -36,3 +36,8 @@ export function currentBalance(balances: Balance[]): { date: DateStr; amount: nu
   for (const b of balances) if (!latest || b.date > latest.date) latest = b;
   return latest && { date: latest.date, amount: round2(latest.amount) };
 }
+
+/** Every expense that left an account counts as logged, including ones to be paid back. */
+export function loggedExpense(txs: Pick<Row<"transactions">, "type" | "amount">[]): number {
+  return round2(txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0));
+}

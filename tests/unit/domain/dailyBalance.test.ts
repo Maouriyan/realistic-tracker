@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceCheck, currentBalance } from "@/domain/dailyBalance";
+import { balanceCheck, currentBalance, loggedExpense } from "@/domain/dailyBalance";
 import type { Row } from "@/data/schema";
 
 const T = "2026-12-22T00:00:00.000Z";
@@ -66,5 +66,11 @@ describe("currentBalance", () => {
   });
   it("undefined when empty", () => {
     expect(currentBalance([])).toBeUndefined();
+  });
+});
+
+describe("loggedExpense", () => {
+  it("counts every expense, including reimbursable ones, and nothing else", () => {
+    expect(loggedExpense([{ type: "expense", amount: 10.1 }, { type: "expense", amount: 0.2 }, { type: "income", amount: 50 }, { type: "transfer", amount: 5 }])).toBe(10.3);
   });
 });

@@ -1,6 +1,10 @@
 import type { Row } from "@/data/schema";
 import { parseDateStr, type DateStr } from "@/lib/dates";
 
+/** Intl may use U+202F/U+00A0 before the day period and lowercase it (en-IN). */
+const tidyTime = (out: string) =>
+  out.replace(/[\u202f\u00a0]/g, " ").replace(/\b([ap])\.?m\.?$/i, (_, c: string) => `${c.toUpperCase()}M`);
+
 /** All money/date/time display goes through here. */
 export function makeFormatters(
   settings: Pick<Row<"settings">, "locale" | "currency" | "clock">,
@@ -36,11 +40,9 @@ export function makeFormatters(
     weekdayShort: (s: DateStr) => weekdayShortFmt.format(parseDateStr(s)),
     dayOfMonth: (s: DateStr) => dayFmt.format(parseDateStr(s)),
     monthYear: (s: DateStr) => monthYearFmt.format(parseDateStr(s)),
-    time(hour: number, half: number) {
-      const out = timeFmt.format(new Date(2000, 0, 1, hour, half ? 30 : 0));
-      // Intl may use U+202F/U+00A0 before the day period and lowercase it (en-IN).
-      return out.replace(/[\u202f\u00a0]/g, " ").replace(/\b([ap])\.?m\.?$/i, (_, c: string) => `${c.toUpperCase()}M`);
-    },
+    time: (hour: number, half: number) => tidyTime(timeFmt.format(new Date(2000, 0, 1, hour, half ? 30 : 0))),
+    /** Any moment's time of day, in the settings clock (e.g. "14:07" or "2:07 PM"). */
+    clockTime: (d: Date) => tidyTime(timeFmt.format(d)),
   };
 }
 

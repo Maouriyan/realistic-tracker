@@ -1,6 +1,14 @@
 import type { Row } from "@/data/schema";
 import { outstanding, round2 } from "./money";
 
+/** Money that counts as spending: expenses you will not get back. Transfers, income and reimbursables never do. */
+const isSpending = (t: Row<"transactions">) => t.type === "expense" && !t.reimbursable;
+
+/** Total spending from `from` to `to` (inclusive "YYYY-MM-DD" dates). */
+export function spentBetween(txs: Row<"transactions">[], from: string, to: string): number {
+  return round2(txs.reduce((s, t) => (isSpending(t) && t.date >= from && t.date <= to ? s + t.amount : s), 0));
+}
+
 /** Expense totals for a "YYYY-MM" month. Transfers and reimbursable expenses never count. */
 export function monthSpendByCategory(
   txs: Row<"transactions">[],
@@ -8,7 +16,7 @@ export function monthSpendByCategory(
 ): Map<string | null, number> {
   const out = new Map<string | null, number>();
   for (const t of txs) {
-    if (t.type !== "expense" || t.reimbursable || !t.date.startsWith(month)) continue;
+    if (!isSpending(t) || !t.date.startsWith(month)) continue;
     out.set(t.moneyCategoryId, round2((out.get(t.moneyCategoryId) ?? 0) + t.amount));
   }
   return out;

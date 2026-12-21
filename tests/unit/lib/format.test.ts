@@ -52,3 +52,11 @@ describe("format", () => {
     expect(f.monthYear("2026-12-21")).toBe("December 2026");
   });
 });
+
+describe("clockTime", () => {
+  it("formats any moment in the 24h and 12h clock", () => {
+    const d = new Date(2026, 11, 22, 14, 7);
+    expect(makeFormatters(settings({ locale: "en-US", clock: "24h" })).clockTime(d)).toBe("14:07");
+    expect(makeFormatters(settings({ locale: "en-US", clock: "12h" })).clockTime(d)).toBe("2:07 PM");
+  });
+});

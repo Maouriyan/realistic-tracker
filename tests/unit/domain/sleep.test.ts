@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sleepMinutes } from "@/domain/sleep";
+import { formatDuration, sleepMinutes } from "@/domain/sleep";
 import type { Row } from "@/data/schema";
 
 const T = "2026-12-22T00:00:00.000Z";
@@ -31,5 +31,12 @@ describe("sleepMinutes", () => {
   it("ignores non-sleep categories and outside the window", () => {
     const slots = [slot("2026-12-21", 3, 0, "work"), slot("2026-12-19", 23, 0), slot("2026-12-22", 3, 0)];
     expect(sleepMinutes("2026-12-21", slots, ids)).toBe(0);
+  });
+});
+
+describe("formatDuration", () => {
+  it("writes hours and minutes", () => {
+    expect(formatDuration(450)).toBe("7 h 30 m");
+    expect(formatDuration(0)).toBe("0 h 0 m");
   });
 });

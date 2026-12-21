@@ -27,6 +27,12 @@ function validateDateSearch(search: Record<string, unknown>): DateSearch {
   return typeof search.date === "string" && DATE_RE.test(search.date) && isValidDateStr(search.date) ? { date: search.date } : {};
 }
 
+export type MoneySearch = { section?: "owed" };
+
+function validateMoneySearch(search: Record<string, unknown>): MoneySearch {
+  return search.section === "owed" ? { section: "owed" } : {};
+}
+
 const rootRoute = createRootRoute({ component: OnboardingGate });
 
 const indexRoute = createRoute({
@@ -50,6 +56,13 @@ const page = <P extends string>(path: P, component: () => React.JSX.Element, wit
     ...(withDate ? { validateSearch: validateDateSearch } : {}),
   });
 
+const moneyRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/money",
+  component: MoneyPage,
+  validateSearch: validateMoneySearch,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   welcomeRoute,
@@ -59,7 +72,7 @@ const routeTree = rootRoute.addChildren([
     page("/week", WeekPage, true),
     page("/calendar", CalendarPage, true),
     page("/journal", JournalPage),
-    page("/money", MoneyPage),
+    moneyRoute,
     page("/reports", ReportsPage),
     page("/settings", SettingsPage),
   ]),

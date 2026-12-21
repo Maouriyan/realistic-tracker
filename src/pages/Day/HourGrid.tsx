@@ -6,13 +6,12 @@ import { useAdapter, useFormatters, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { assignRange, clearHalves, toggleSlot } from "@/data/repo/day";
 import { daySlotsMap, loggedHours } from "@/domain/hours";
-import { sleepMinutes } from "@/domain/sleep";
+import { formatDuration, sleepMinutes } from "@/domain/sleep";
 import { addDays, type DateStr } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { CategoryChip, HourCell } from "./HourCell";
 import { CELLS, halfOf, moveIndex, selectedIndexes, type Selection } from "./selection";
 
-const duration = (minutes: number) => `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
 const chipToggle = "rounded-md border px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function HourGrid({ date }: { date: DateStr }) {
@@ -114,7 +113,7 @@ export function HourGrid({ date }: { date: DateStr }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          <span>Sleep: {duration(sleep)}</span> · <span>{hoursText}</span>
+          <span>Sleep: {formatDuration(sleep)}</span> · <span>{hoursText}</span>
         </p>
         <Button
           variant="outline"
