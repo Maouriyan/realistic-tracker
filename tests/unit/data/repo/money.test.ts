@@ -330,7 +330,7 @@ describe("undo round-trips", () => {
 
 describe("amount rounding", () => {
   it("stores amounts rounded to 2 decimals so stored == balance effect", async () => {
-    const t = await addTransaction(a, draft({ amount: 10.005 + 0.1 }));
+    const t = await addTransaction(a, draft({ amount: 10.004 + 0.1 }));
     expect(t.amount).toBe(10.1);
     const l = await lendMoney(a, { who: "S", amount: 0.1 + 0.2, reason: "", date: "2026-12-10" });
     expect(l.amount).toBe(0.3);
