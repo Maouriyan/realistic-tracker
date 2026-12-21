@@ -5,6 +5,7 @@ import {
   MoneyRuleError, addReimbursableExpense, addTransaction, createAccount, deletePayment, deleteReceivable, deleteTransaction,
   restorePayment, restoreReceivable, restoreTransaction,
   lendMoney, markReimbursable, reconcileAccount, recordPayment, unmarkReimbursable, updateTransaction,
+  updateReceivable, editTransaction,
   type TxDraft,
 } from "@/data/repo/money";
 import { DuplicateLabelError, assertUniqueLabel } from "@/data/repo/labels";
@@ -364,5 +365,66 @@ describe("addReimbursableExpense", () => {
     await expect(addReimbursableExpense(a, draft({ type: "income" }), { who: "Sam" })).rejects.toBeInstanceOf(MoneyRuleError);
     expect(await a.list("transactions")).toHaveLength(0);
     expect(await bal(bank)).toBe(1000);
+  });
+});
+
+describe("updateReceivable", () => {
+  const lend = (over = {}) => lendMoney(a, { who: "Sam", amount: 300, reason: "rent", date: "2026-12-10", fromAccountId: bank, ...over });
+
+  it("edits who, reason and due date", async () => {
+    const r = await lend();
+    const next = await updateReceivable(a, r.id, { who: " Samir ", reason: "deposit", dueDate: "2026-12-30" });
+    expect(next).toMatchObject({ who: "Samir", reason: "deposit", dueDate: "2026-12-30", amount: 300 });
+  });
+  it("refuses an amount below what has been received", async () => {
+    const r = await lend();
+    await recordPayment(a, r.id, { date: "2026-12-11", amount: 100, note: "" });
+    await expect(updateReceivable(a, r.id, { amount: 50 })).rejects.toBeInstanceOf(MoneyRuleError);
+  });
+  it("settles when the new amount equals what was received, and reopens when raised", async () => {
+    const r = await lend();
+    await recordPayment(a, r.id, { date: "2026-12-11", amount: 100, note: "" });
+    expect((await updateReceivable(a, r.id, { amount: 100 })).settledAt).not.toBeNull();
+    expect((await updateReceivable(a, r.id, { amount: 150 })).settledAt).toBeNull();
+  });
+  it("changing a lent amount moves the paid-from account by the difference", async () => {
+    const r = await lend();
+    await updateReceivable(a, r.id, { amount: 350 });
+    expect(await bal(bank)).toBe(650);
+  });
+  it("refuses an amount change on a reimbursement but allows the other fields", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "Work" });
+    await expect(updateReceivable(a, r.id, { amount: 80 })).rejects.toThrow("edit the expense");
+    expect((await updateReceivable(a, r.id, { who: "Office", amount: 100 })).who).toBe("Office");
+  });
+  it("refuses an empty who", async () => {
+    const r = await lend();
+    await expect(updateReceivable(a, r.id, { who: "  " })).rejects.toBeInstanceOf(MoneyRuleError);
+  });
+});
+
+describe("editTransaction", () => {
+  it("turns reimbursable on and off with the edit, all-or-nothing", async () => {
+    const t = await addTransaction(a, draft());
+    await editTransaction(a, t.id, draft({ amount: 120 }), { on: true, who: "Work", dueDate: "2026-12-30" });
+    const [r] = await a.list("receivables");
+    expect(r).toMatchObject({ who: "Work", amount: 120, dueDate: "2026-12-30", transactionId: t.id });
+    expect((await a.get("transactions", t.id))!.reimbursable).toBe(true);
+    await editTransaction(a, t.id, draft({ amount: 120 }), { on: false });
+    expect(await a.list("receivables")).toEqual([]);
+    expect((await a.get("transactions", t.id))!.reimbursable).toBe(false);
+  });
+  it("refuses to turn off when payments exist and changes nothing", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "Work" });
+    await recordPayment(a, r.id, { date: "2026-12-11", amount: 10, note: "" });
+    await expect(editTransaction(a, t.id, draft({ note: "changed" }), { on: false })).rejects.toBeInstanceOf(MoneyRuleError);
+    expect((await a.get("transactions", t.id))!.note).toBe("");
+  });
+  it("without a reimbursement choice behaves like updateTransaction", async () => {
+    const t = await addTransaction(a, draft());
+    await editTransaction(a, t.id, draft({ note: "x" }));
+    expect((await a.get("transactions", t.id))!.note).toBe("x");
   });
 });

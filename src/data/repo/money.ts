@@ -159,6 +159,31 @@ export async function updateTransaction(a: StorageAdapter, id: string, input: Tx
   });
 }
 
+export type ReimbursementChange = { on: true; who: string; dueDate?: string | null } | { on: false };
+
+/**
+ * An edit plus, optionally, turning "I'll get this back" on or off — all-or-nothing, so a refusal
+ * (say, payments already recorded) leaves the transaction exactly as it was.
+ */
+export async function editTransaction(
+  a: StorageAdapter,
+  id: string,
+  input: TxDraft,
+  reimbursement?: ReimbursementChange,
+): Promise<Row<"transactions">> {
+  return a.transaction(TX_TABLES, async (tx) => {
+    if (reimbursement && !reimbursement.on) await unmarkReimbursable(tx, id);
+    const row = await updateTransaction(tx, id, input);
+    if (reimbursement?.on) {
+      const who = reimbursement.who.trim();
+      if (!who) throw new MoneyRuleError("Say who will pay you back");
+      await markReimbursable(tx, id, { who, dueDate: reimbursement.dueDate });
+      return (await tx.get("transactions", id))!;
+    }
+    return row;
+  });
+}
+
 export interface DeletedTransaction {
   transaction: Row<"transactions">;
   receivable: Row<"receivables"> | null;
@@ -205,6 +230,47 @@ export async function lendMoney(
     await tx.put("receivables", row);
     await applyDeltas(tx, await flow(tx, row.fromAccountId, "out", row.amount));
     return row;
+  });
+}
+
+/** Edit who/reason/due date/amount. The amount can't drop below what was received, and a
+ * reimbursement's amount follows its expense, so it is edited there. */
+export async function updateReceivable(
+  a: StorageAdapter,
+  id: string,
+  patch: { who?: string; reason?: string; dueDate?: string | null; amount?: number },
+): Promise<Row<"receivables">> {
+  return a.transaction(RECEIVABLE_TABLES, async (tx) => {
+    const r = await tx.get("receivables", id);
+    if (!r) throw new MoneyRuleError("That entry no longer exists");
+    const who = patch.who === undefined ? r.who : patch.who.trim();
+    if (!who) throw new MoneyRuleError("Say who owes you");
+    const amount = patch.amount === undefined ? r.amount : round2(patch.amount);
+    if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
+    if (amount !== r.amount && r.transactionId) {
+      throw new MoneyRuleError("This is linked to an expense — edit the expense to change the amount");
+    }
+    const payments = await paymentsOf(tx, id);
+    const received = round2(payments.reduce((s, p) => s + p.amount, 0));
+    if (amount < received) {
+      throw new MoneyRuleError(`${received.toFixed(2)} has already been received — the amount can't go below that`);
+    }
+    const at = now();
+    const next: Row<"receivables"> = {
+      ...r, who, amount,
+      reason: patch.reason ?? r.reason,
+      dueDate: patch.dueDate === undefined ? r.dueDate : patch.dueDate,
+      updatedAt: at,
+    };
+    next.settledAt = outstanding(next, payments) === 0 ? (r.settledAt ?? at) : null;
+    await tx.put("receivables", next);
+    if (amount !== r.amount) {
+      await applyDeltas(tx, [
+        ...negate(await flow(tx, r.fromAccountId, "out", r.amount)),
+        ...(await flow(tx, r.fromAccountId, "out", amount)),
+      ]);
+    }
+    return next;
   });
 }
 

@@ -6,15 +6,15 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAdapter, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
-import { addReimbursableExpense, addTransaction, updateTransaction, type TxDraft } from "@/data/repo/money";
+import { addReimbursableExpense, addTransaction, editTransaction, type ReimbursementChange, type TxDraft } from "@/data/repo/money";
 import { TX_TYPES, type Row, type TxType } from "@/data/schema";
-import type { DateStr } from "@/lib/dates";
+import { isValidDateStr, type DateStr } from "@/lib/dates";
 import { parseDecimal } from "@/lib/parse";
 
 
 const TYPE_NAMES: Record<TxType, string> = { expense: "Expense", income: "Income", transfer: "Transfer" };
 
-/** Add a transaction on `date`, or edit `initial`. Calls `onDone` after a successful save. */
+/** Add a transaction (dated `date` unless changed), or edit `initial`. Calls `onDone` after a successful save. */
 export function TxForm({
   date, initial, onDone, onCancel,
 }: {
@@ -32,8 +32,10 @@ export function TxForm({
   const [accountId, setAccountId] = useState(initial?.accountId ?? "");
   const [toAccountId, setToAccountId] = useState(initial?.toAccountId ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
-  const [reimbursable, setReimbursable] = useState(false);
+  const [dateValue, setDateValue] = useState(initial?.date ?? date);
+  const [reimbursable, setReimbursable] = useState(initial?.reimbursable ?? false);
   const [who, setWho] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const categories = allCategories
@@ -43,7 +45,9 @@ export function TxForm({
     .filter((x) => !x.archived || x.id === initial?.accountId || x.id === initial?.toAccountId)
     .sort((x, y) => x.sortOrder - y.sortOrder);
   const isTransfer = type === "transfer";
-  const canReimburse = type === "expense" && !initial;
+  const canReimburse = type === "expense";
+  // Turning it on needs a name; once on, who/when is edited from Owed to me.
+  const turningOn = canReimburse && reimbursable && !initial?.reimbursable;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -52,20 +56,27 @@ export function TxForm({
       !value || value <= 0 ? "Enter an amount above zero"
       : isTransfer && (!accountId || !toAccountId) ? "Pick the account the money leaves and the one it goes to"
       : isTransfer && accountId === toAccountId ? "A transfer needs two different accounts"
-      : canReimburse && reimbursable && !who.trim() ? "Say who will pay you back"
+      : !isValidDateStr(dateValue) ? "Pick a valid date"
+      : dueDate && !isValidDateStr(dueDate) ? "Pick a valid due date"
+      : turningOn && !who.trim() ? "Say who will pay you back"
       : null;
     setError(problem);
     if (problem || !value) return;
 
     const draft: TxDraft = {
-      date: initial?.date ?? date, amount: value, type, reimbursable: false,
+      date: dateValue, amount: value, type, reimbursable: false,
       moneyCategoryId: isTransfer ? null : categoryId || null,
       accountId: accountId || null, toAccountId: isTransfer ? toAccountId : null,
       note: note.trim(), importBatchId: initial?.importBatchId ?? null, importHash: initial?.importHash ?? null,
     };
     const saved = await runWrite("the transaction", async () => {
-      if (initial) await updateTransaction(a, initial.id, draft);
-      else if (canReimburse && reimbursable) await addReimbursableExpense(a, draft, { who });
+      if (initial) {
+        const change: ReimbursementChange | undefined = turningOn
+          ? { on: true, who, dueDate: dueDate || null }
+          : initial.reimbursable && !(canReimburse && reimbursable) ? { on: false }
+          : undefined;
+        await editTransaction(a, initial.id, draft, change);
+      } else if (canReimburse && reimbursable) await addReimbursableExpense(a, draft, { who, dueDate: dueDate || null });
       else await addTransaction(a, draft);
       return true;
     });
@@ -116,6 +127,10 @@ export function TxForm({
             </NativeSelect>
           </div>
         )}
+        <div className="space-y-1">
+          <Label htmlFor="tx-date">Date</Label>
+          <Input id="tx-date" type="date" className="h-10" value={dateValue} onChange={(e) => setDateValue(e.target.value)} />
+        </div>
         <div className="col-span-2 space-y-1">
           <Label htmlFor="tx-note">Note</Label>
           <Input id="tx-note" className="h-10" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -128,10 +143,16 @@ export function TxForm({
             <Switch id="tx-reimbursable" checked={reimbursable} onCheckedChange={setReimbursable} />
             <Label htmlFor="tx-reimbursable">I'll get this back</Label>
           </div>
-          {reimbursable && (
-            <div className="space-y-1">
-              <Label htmlFor="tx-who">Who pays you back?</Label>
-              <Input id="tx-who" className="h-10" value={who} onChange={(e) => setWho(e.target.value)} />
+          {turningOn && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="tx-who">Who pays you back?</Label>
+                <Input id="tx-who" className="h-10" value={who} onChange={(e) => setWho(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="tx-due">Due date (optional)</Label>
+                <Input id="tx-due" type="date" className="h-10" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </div>
             </div>
           )}
         </div>
