@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { useAdapter, useFormatters, useRows } from "@/data/hooks";
@@ -81,7 +82,14 @@ function ArchivedGroup({ table, title, noun }: (typeof GROUPS)[number]) {
             </Button>
             <Button
               variant="outline" className="h-10 text-destructive" aria-describedby={`${idBase}-${item.id}`}
-              onClick={async () => setTarget({ item, deps: await countDependents(adapter, table, item.id) })}
+              onClick={async () => {
+                try {
+                  setTarget({ item, deps: await countDependents(adapter, table, item.id) });
+                } catch (err) {
+                  console.error(err);
+                  toast.error(`Couldn't check what “${item.label}” is used by. Try again.`);
+                }
+              }}
             >
               Delete forever…
             </Button>

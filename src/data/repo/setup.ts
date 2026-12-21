@@ -374,6 +374,11 @@ export async function updateImportRule(
   });
 }
 
+/** Undo of deleteImportRule: puts the same row (same id) back. */
+export async function restoreImportRule(a: StorageAdapter, row: Row<"importRules">): Promise<void> {
+  await a.transaction(["importRules"], (tx) => tx.put("importRules", row));
+}
+
 export async function deleteImportRule(a: StorageAdapter, id: string): Promise<Row<"importRules"> | undefined> {
   return a.transaction(["importRules"], async (tx) => {
     const old = await tx.get("importRules", id);

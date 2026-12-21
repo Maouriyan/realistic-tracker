@@ -4,7 +4,7 @@ import type { StorageAdapter } from "@/data/adapter";
 import { DuplicateLabelError } from "@/data/repo/labels";
 import { addTransaction, createAccount, lendMoney, recordPayment } from "@/data/repo/money";
 import {
-  archiveItem, countDependents, createImportRule, createItem, deleteForever, renameItem, reorder,
+  archiveItem, countDependents, createImportRule, createItem, deleteForever, deleteImportRule, restoreImportRule, renameItem, reorder,
   seedStarterSet, unarchiveItem, updateItem, updateSettings,
 } from "@/data/repo/setup";
 import { guessDefaults } from "@/data/localeDefaults";
@@ -178,6 +178,18 @@ describe("delete forever", () => {
     expect(await countDependents(a, "weeklyTaskGroups", g.id)).toEqual([{ table: "weeklyTasks", count: 1 }]);
     await deleteForever(a, "weeklyTaskGroups", g.id);
     expect(await a.list("weeklyTasks")).toEqual([]);
+  });
+});
+
+describe("import rules", () => {
+  it("delete returns the row and restore puts back the same id", async () => {
+    const c = await category("Work");
+    const rule = await createImportRule(a, { source: "calendar", match: " standup ", targetId: c.id });
+    expect(rule.match).toBe("standup");
+    const removed = await deleteImportRule(a, rule.id);
+    expect(await a.list("importRules")).toEqual([]);
+    await restoreImportRule(a, removed!);
+    expect(await a.get("importRules", rule.id)).toEqual(rule);
   });
 });
 

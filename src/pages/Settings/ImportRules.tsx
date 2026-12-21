@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAdapter, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
-import { createImportRule, deleteImportRule, updateImportRule } from "@/data/repo/setup";
+import { createImportRule, deleteImportRule, restoreImportRule, updateImportRule } from "@/data/repo/setup";
 import { IMPORT_SOURCES, type ImportSource } from "@/data/schema";
 
 const SOURCE_NAMES: Record<ImportSource, string> = { calendar: "Calendar event", bank: "Bank statement line" };
@@ -69,7 +69,7 @@ export function ImportRules() {
                 onClick={() =>
                   void runWrite("the rule", () => deleteImportRule(adapter, r.id), {
                     success: `Deleted rule “${r.match}”`,
-                    undo: async () => { await adapter.put("importRules", r); },
+                    undo: () => restoreImportRule(adapter, r),
                   })
                 }
               >

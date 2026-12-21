@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -165,6 +165,19 @@ describe("settings", () => {
     expect(within(dialog).getByText(/This also removes 1 transfer/)).toBeInTheDocument();
   });
 
+  it("a custom colour is saved once it settles, not on every drag event", async () => {
+    const adapter = await setup();
+    await open(adapter, "Time categories");
+    const picker = await screen.findByLabelText("Custom colour for Sleep");
+    const puts = vi.spyOn(adapter, "transaction");
+    fireEvent.input(picker, { target: { value: "#123456" } });
+    fireEvent.input(picker, { target: { value: "#234567" } });
+    expect(puts).not.toHaveBeenCalled();
+    fireEvent.change(picker, { target: { value: "#345678" } });
+    await waitFor(async () => expect((await adapter.list("categories"))[0].color).toBe("#345678"));
+    expect(puts).toHaveBeenCalledTimes(1);
+  });
+
   it("import rules: add with a target and delete", async () => {
     const adapter = await setup();
     const cat = (await adapter.list("categories")).find((c) => c.label === "Sleep")!;
@@ -175,6 +188,8 @@ describe("settings", () => {
     expect(await adapter.list("importRules")).toMatchObject([{ source: "calendar", match: "standup", targetId: cat.id }]);
     await user.click(screen.getByRole("button", { name: "Delete rule standup" }));
     await waitFor(async () => expect(await adapter.list("importRules")).toEqual([]));
+    await user.click((await screen.findAllByRole("button", { name: "Undo" })).at(-1)!);
+    await waitFor(async () => expect(await adapter.list("importRules")).toMatchObject([{ match: "standup" }]));
   });
 });
 
