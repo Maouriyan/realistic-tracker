@@ -27,10 +27,7 @@ const accountRow = (page: Page, name: string) =>
   page.getByRole("region", { name: "Accounts" }).getByRole("listitem").filter({ hasText: name });
 const netWorth = (page: Page) => page.getByRole("group", { name: "Net worth" });
 
-// BLOCKED: against the real Dexie adapter any write that awaits a nested async repo helper inside
-// a transaction (createAccount, writes with an account) fails with PrematureCommitError. The
-// unit tests (memory adapter) cover the same flows. Remove `.fixme` once the adapter is fixed.
-test.fixme("card expense, then paying the card from the bank", async ({ page }) => {
+test("card expense, then paying the card from the bank", async ({ page }) => {
   await startOnMoney(page);
   await addAccount(page, "Main bank", "Bank", "1000");
   await addAccount(page, "Visa", "Credit card", "0");
@@ -57,7 +54,7 @@ test.fixme("card expense, then paying the card from the bank", async ({ page }) 
   await expect(netWorth(page)).toContainText("$800.00");
 });
 
-test.fixme("lend Sam 300, then record the payment back", async ({ page }) => {
+test("lend Sam 300, then record the payment back", async ({ page }) => {
   await startOnMoney(page);
   await addAccount(page, "Main bank", "Bank", "800");
 
