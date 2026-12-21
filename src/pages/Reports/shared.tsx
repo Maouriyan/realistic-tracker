@@ -4,8 +4,9 @@ import { useSettings } from "@/data/hooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { addDays, isValidDateStr, toDateStr, weekStartOf } from "@/lib/dates";
+import { addDays, isValidDateStr, weekStartOf } from "@/lib/dates";
 import { lastDays, type DateRange } from "./helpers";
+import { useToday } from "@/lib/useToday";
 
 export function Panel({ title, children, ...rest }: { title: string; children: ReactNode } & HTMLAttributes<HTMLElement>) {
   return (
@@ -33,7 +34,7 @@ export function Stepper({ label, onPrev, onNext, what }: { label: string; onPrev
 
 export function RangePicker({ value, onChange }: { value: DateRange; onChange: (r: DateRange) => void }) {
   const weekStart = useSettings()?.weekStart ?? "mon";
-  const today = toDateStr(new Date());
+  const today = useToday();
   const presets: [string, DateRange][] = [
     ["Today", { from: today, to: today }],
     ["This week", (() => { const s = weekStartOf(today, weekStart); return { from: s, to: addDays(s, 6) }; })()],

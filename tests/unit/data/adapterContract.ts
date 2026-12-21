@@ -281,6 +281,42 @@ export function runAdapterContract(make: (options?: AdapterOptions) => Promise<S
       expect((await a.list("habits")).map((h) => [h.id, h.kind])).toEqual([["h1", "avoid"], ["h2", "build"]]);
     });
 
+    it("indexed eq filters inside a transaction see rows moved in or out, deletions, and eq with range", async () => {
+      const a = await fresh();
+      const on = (id: string, accountId: string, date = "2026-01-10") => ({ ...txn(id, date), accountId });
+      await a.putMany("transactions", [
+        on("t1", "A"), on("t2", "B"), on("t3", "A"), on("t4", "A", "2026-02-10"), on("t5", "B", "2026-02-11"),
+      ]);
+      await a.transaction(["transactions"], async (tx) => {
+        await tx.put("transactions", on("t1", "B")); // moved out of A
+        await tx.put("transactions", on("t2", "A")); // moved into A
+        await tx.delete("transactions", "t3"); // deleted from A
+        await tx.put("transactions", on("t6", "A", "2026-02-12")); // new in A
+        const ids = (rows: Row<"transactions">[]) => rows.map((t) => t.id);
+        expect(ids(await tx.list("transactions", { eq: { accountId: "A" } }))).toEqual(["t2", "t4", "t6"]);
+        expect(ids(await tx.list("transactions", { eq: { accountId: "B" } }))).toEqual(["t1", "t5"]);
+        const febA = await tx.list("transactions", {
+          eq: { accountId: "A" }, range: { field: "date", from: "2026-02-01", to: "2026-02-28" },
+        });
+        expect(ids(febA)).toEqual(["t4", "t6"]);
+        const janA = await tx.list("transactions", {
+          eq: { accountId: "A" }, range: { field: "date", from: "2026-01-01", to: "2026-01-31" },
+        });
+        expect(ids(janA)).toEqual(["t2"]);
+      });
+      expect((await a.list("transactions", { eq: { accountId: "A" } })).map((t) => t.id)).toEqual(["t2", "t4", "t6"]);
+    });
+
+    it("an eq filter on an indexed field with NaN matches nothing instead of throwing", async () => {
+      const a = await fresh();
+      await a.put("transactions", { ...txn("t1", "2026-01-10"), accountId: "A" });
+      const nan = { accountId: Number.NaN as unknown as string };
+      expect(await a.list("transactions", { eq: nan })).toEqual([]);
+      await a.transaction(["transactions"], async (tx) => {
+        expect(await tx.list("transactions", { eq: nan })).toEqual([]);
+      });
+    });
+
     it("a top-level put issued during a running transaction applies after it", async () => {
       const a = await fresh();
       await a.put("categories", category("c1", "Before"));

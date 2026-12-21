@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { StorageAdapter } from "@/data/adapter";
-import { DuplicateLabelError } from "@/data/repo/labels";
+import { DuplicateLabelError, LabelRuleError } from "@/data/repo/labels";
 import { addTransaction, createAccount, lendMoney, recordPayment } from "@/data/repo/money";
 import {
   archiveItem, countDependents, createImportRule, createItem, deleteForever, deleteImportRule, restoreImportRule, renameItem, reorder,
@@ -20,7 +20,34 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
     await a.open();
   });
 
+  describe("seedStarterSet", () => {
+    it("skips starter labels that already exist (any case, extra spaces), placing new ones after", async () => {
+      await category("  sleep ");
+      await habit("WATER");
+      await seedStarterSet(a, "student", guessDefaults("en-US"));
+      const cats = (await a.list("categories")).map((c) => c.label.trim().toLowerCase());
+      expect(cats.filter((l) => l === "sleep")).toHaveLength(1);
+      expect(new Set(cats).size).toBe(cats.length);
+      const habits = (await a.list("habits")).map((h) => h.label.trim().toLowerCase());
+      expect(new Set(habits).size).toBe(habits.length);
+      const orders = (await a.list("categories")).map((c) => c.sortOrder);
+      expect(new Set(orders).size).toBe(orders.length);
+    });
+  });
+
   describe("labels", () => {
+    it("a time category's label can't contain “ + ” (the Hours sheet joins labels with it)", async () => {
+      const MSG = "A time category's name can't contain “ + ”: backups use it to join categories. Try “&” or “and”.";
+      const err = await category("Food + Family").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(LabelRuleError);
+      expect((err as Error).message).toBe(MSG);
+      const food = await category("Food");
+      await expect(renameItem(a, "categories", food.id, "Food + Fun")).rejects.toThrow(MSG);
+      expect((await a.get("categories", food.id))?.label).toBe("Food");
+      await category("Food+Family"); // no spaces: never split, so allowed
+      await habit("Read + Write"); // other lists don't join labels
+    });
+
     it("create duplicate label (different case, extra spaces) throws DuplicateLabelError", async () => {
       await habit("Water");
       const err = await habit("  wAter ").catch((e: unknown) => e);

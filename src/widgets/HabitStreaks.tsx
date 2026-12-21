@@ -2,13 +2,14 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { streaks } from "@/domain/habits";
 import { formatDuration, sleepMinutes } from "@/domain/sleep";
-import { addDays, toDateStr } from "@/lib/dates";
+import { addDays } from "@/lib/dates";
+import { useToday } from "@/lib/useToday";
 
 const TOP = 5;
 
 export function HabitStreaks() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const { data: allHabits } = useRows("habits");
   const habits = allHabits.filter((h) => !h.archived);
   // A habit starts on the earlier of its creation day and its first log (backfilled days count),

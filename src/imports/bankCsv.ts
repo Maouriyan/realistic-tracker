@@ -2,7 +2,7 @@ import Papa from "papaparse";
 import { z } from "zod";
 import type { TxDraft } from "@/data/repo/money";
 import type { Row } from "@/data/schema";
-import { round2 } from "@/domain/money";
+import { cleanMoney } from "@/domain/money";
 import { isValidDateStr } from "@/lib/dates";
 import { fnv1a64 } from "@/lib/hash";
 import { rowKey } from "./rowKey";
@@ -224,7 +224,7 @@ export function parseBankCsv(text: string, mapping: BankMapping): { drafts: Bank
       value = d || c;
       type = d > 0 ? "expense" : "income";
     }
-    const amount = round2(value);
+    const amount = cleanMoney(value);
     if (amount <= 0) return fail("The amount is empty or zero.");
 
     const description = (cells[iDesc] ?? "").trim();
@@ -252,14 +252,34 @@ export function sampleColumns(text: string, skipRows: number): Record<string, st
  * vote (a lone "1.234" could be either); a tie or no evidence means ".".
  */
 export function guessDecimalSeparator(cells: string[]): "." | "," {
+  const { point, comma } = decimalVotes(cells);
+  return comma > point ? "," : ".";
+}
+
+/** Cells that settle the decimal mark, per mark, and cells like "1.234" that could be either. */
+function decimalVotes(cells: string[]): { point: number; comma: number; unclear: number } {
   let point = 0;
   let comma = 0;
+  let unclear = 0;
   for (const raw of cells) {
     const c = raw.replace(/[^\d.,]/g, "");
     if (/,\d{1,2}$/.test(c) || /\.\d{3}(\.\d{3})*,\d*$/.test(c)) comma++;
     else if (/\.\d{1,2}$/.test(c) || /,\d{3}(,\d{2,3})*\.\d*$/.test(c)) point++;
+    else if (/^\d{1,3}[.,]\d{3}$/.test(c)) unclear++;
   }
-  return comma > point ? "," : ".";
+  return { point, comma, unclear };
+}
+
+/** True when some amounts could read either way ("1.234") and none settles it: worth a warning. */
+export function decimalMarkUnclear(cells: string[]): boolean {
+  const { point, comma, unclear } = decimalVotes(cells);
+  return unclear > 0 && point === 0 && comma === 0;
+}
+
+/** The amount cells a mapping reads, from sampleColumns. */
+export function amountCells(mapping: BankMapping, columns: Record<string, string[]>): string[] {
+  const names = mapping.amountMode === "signed" ? [mapping.amountColumn] : [mapping.debitColumn, mapping.creditColumn];
+  return names.flatMap((h) => (h ? (columns[h] ?? []) : []));
 }
 
 /** Best guess at which columns hold what, from common header names and the cells under them. The user confirms it. */
@@ -275,10 +295,10 @@ export function guessMapping(headers: string[], columns: Record<string, string[]
   const credit = find(/credit|deposit|paid in|money in|eingang/i);
   const both = debit !== "" && credit !== "";
   const amountColumn = both ? "" : find(/amount|betrag|amt|value/i);
-  const amountCells = (both ? [debit, credit] : [amountColumn]).flatMap((h) => columns[h] ?? []);
+  const cells = (both ? [debit, credit] : [amountColumn]).flatMap((h) => columns[h] ?? []);
   return {
     ...DEFAULT_MAPPING,
-    decimalSeparator: guessDecimalSeparator(amountCells),
+    decimalSeparator: guessDecimalSeparator(cells),
     dateColumn: find(/^(?!.*value).*(date|datum)/i, /date|datum|buchungstag|^dt$/i),
     descriptionColumn: find(/desc|narrat|particular|detail|memo|payee|zweck|text|reference/i),
     amountMode: both ? "debitCredit" : "signed",
@@ -290,7 +310,8 @@ export function guessMapping(headers: string[], columns: Record<string, string[]
 
 /**
  * `mapping` with its columns replaced by a guess when they aren't in `headers` (a different file,
- * or a different number of preamble rows). Everything else the user chose is kept.
+ * or a different number of preamble rows). Everything else the user chose is kept, the decimal
+ * mark too unless the file's amounts clearly use the other one.
  */
 export function fitMapping(mapping: BankMapping, headers: string[], columns: Record<string, string[]> = {}): BankMapping {
   const has = (name: string | undefined) => !!name && headers.includes(name);
@@ -299,8 +320,12 @@ export function fitMapping(mapping: BankMapping, headers: string[], columns: Rec
     (mapping.amountMode === "signed" ? has(mapping.amountColumn) : has(mapping.debitColumn) && has(mapping.creditColumn));
   if (fits) return mapping;
   const g = guessMapping(headers, columns);
+  // The saved mark stays unless the new columns clearly show the other one (votes only for it).
+  const votes = decimalVotes(amountCells(g, columns));
+  const [same, other] = mapping.decimalSeparator === "." ? [votes.point, votes.comma] : [votes.comma, votes.point];
+  const decimalSeparator = other > 0 && same === 0 ? g.decimalSeparator : mapping.decimalSeparator;
   return {
-    ...mapping, decimalSeparator: g.decimalSeparator, dateColumn: g.dateColumn, descriptionColumn: g.descriptionColumn, amountMode: g.amountMode,
+    ...mapping, decimalSeparator, dateColumn: g.dateColumn, descriptionColumn: g.descriptionColumn, amountMode: g.amountMode,
     amountColumn: g.amountColumn, debitColumn: g.debitColumn, creditColumn: g.creditColumn,
   };
 }

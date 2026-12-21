@@ -1,6 +1,6 @@
 import type { Row } from "@/data/schema";
 import type { DateStr } from "@/lib/dates";
-import { round2 } from "@/domain/money";
+import { cleanMoney } from "@/domain/money";
 
 type Balance = Pick<Row<"dailyBalances">, "date" | "amount">;
 
@@ -19,25 +19,25 @@ export interface BalanceCheck {
 export function balanceCheck(balances: Balance[], date: DateStr, loggedExpense: number): BalanceCheck {
   const todayEntry = balances.find((b) => b.date === date);
   if (!todayEntry) return {};
-  const today = round2(todayEntry.amount);
+  const today = cleanMoney(todayEntry.amount);
   let prev: Balance | undefined;
   for (const b of balances) {
     if (b.date < date && (!prev || b.date > prev.date)) prev = b;
   }
   if (!prev) return { today };
-  const previous = { date: prev.date, amount: round2(prev.amount) };
-  const diff = round2(previous.amount - today);
-  if (diff >= 0) return { today, previous, spent: diff, unlogged: round2(Math.max(0, diff - loggedExpense)) };
-  return { today, previous, received: round2(-diff) };
+  const previous = { date: prev.date, amount: cleanMoney(prev.amount) };
+  const diff = cleanMoney(previous.amount - today);
+  if (diff >= 0) return { today, previous, spent: diff, unlogged: cleanMoney(Math.max(0, diff - loggedExpense)) };
+  return { today, previous, received: cleanMoney(-diff) };
 }
 
 export function currentBalance(balances: Balance[]): { date: DateStr; amount: number } | undefined {
   let latest: Balance | undefined;
   for (const b of balances) if (!latest || b.date > latest.date) latest = b;
-  return latest && { date: latest.date, amount: round2(latest.amount) };
+  return latest && { date: latest.date, amount: cleanMoney(latest.amount) };
 }
 
 /** Every expense that left an account counts as logged, including ones to be paid back. */
 export function loggedExpense(txs: Pick<Row<"transactions">, "type" | "amount">[]): number {
-  return round2(txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0));
+  return cleanMoney(txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0));
 }

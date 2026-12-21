@@ -268,4 +268,13 @@ describe("Bank import dialog", () => {
     const adj = (await adapter.list("accountLogs")).filter((l) => l.action === "import adjustment");
     expect(adj).toMatchObject([{ accountId: account!.id, balance: 500, previousBalance: 1924.25 }]);
   });
+
+  it("warns when no amount shows which mark is the decimal one", async () => {
+    const { user, dialog, account } = await openDialog();
+    const unclear = new File(["Date,Description,Amount\n2026-12-01,RENT,-1.234\n2026-12-02,PAY,2.500\n"], "unclear.csv", { type: "text/csv" });
+    await chooseFile(user, dialog, unclear, account!.id);
+    expect(await within(dialog).findByText("Check the decimal mark — 1.234 could be 1234 or 1.234.")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText("Decimal mark in amounts"), ",");
+    expect(within(dialog).getByText("Check the decimal mark — 1.234 could be 1234 or 1.234.")).toBeInTheDocument();
+  });
 });

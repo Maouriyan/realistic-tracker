@@ -1,5 +1,7 @@
 import * as XLSX from "xlsx";
 import type { StorageAdapter } from "@/data/adapter";
+import { browserLocale, guessDefaults } from "@/data/localeDefaults";
+import { defaultSettings } from "@/data/repo/setup";
 import { TABLES, emptySnapshot, type Snapshot, type TableName } from "@/data/schema";
 import type { SheetName } from "./layout";
 import { contentKey, duplicateLabelIssues, merge, type MergeCounts, type MergeSummary } from "./merge";
@@ -112,12 +114,18 @@ export async function prepareRestore(a: StorageAdapter, file: File, mode: Restor
   const parsed: ParseResult = parseWorkbook(wb);
   if (parsed.errors.length) return { ok: false, errors: parsed.errors };
 
+  const current = await a.snapshot();
   const incoming: Snapshot = {
     ...parsed.snapshot,
-    // Restoring always lands in a working app, never back at onboarding.
-    settings: parsed.snapshot.settings.map((s) => ({ ...s, onboarded: true })),
+    // Restoring always lands in a working app, never back at onboarding: a file with no
+    // preferences keeps this browser's, or gets the defaults for this browser's language.
+    settings: (parsed.snapshot.settings.length
+      ? parsed.snapshot.settings
+      : current.settings.length
+        ? current.settings
+        : [defaultSettings(guessDefaults(browserLocale()), new Date().toISOString())]
+    ).map((s) => ({ ...s, onboarded: true })),
   };
-  const current = await a.snapshot();
 
   if (mode === "replace") {
     const clashes = duplicateLabelIssues(incoming);

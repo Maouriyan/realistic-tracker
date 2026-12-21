@@ -15,7 +15,7 @@ import type { Row } from "@/data/schema";
 import {
   RECEIVABLE_KIND_LABEL, owedEntries, peopleOf, personKey, sortOpen, totalOutstanding, type OwedEntry,
 } from "@/domain/owed";
-import { round2 } from "@/domain/money";
+import { cleanMoney } from "@/domain/money";
 import type { DateStr } from "@/lib/dates";
 import { EditReceivableDialog, LendDialog, PaymentDialog } from "./OwedDialogs";
 
@@ -170,7 +170,7 @@ export function OwedToMe({ today }: { today: DateStr }) {
       )}
       {selected && (
         <p className="text-base font-medium tabular-nums">
-          {selected.name} owes you: {fmt.money(round2(totalOutstanding(byPerson(open))))}
+          {selected.name} owes you: {fmt.money(cleanMoney(totalOutstanding(byPerson(open))))}
         </p>
       )}
 

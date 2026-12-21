@@ -15,12 +15,13 @@ import type { Row } from "@/data/schema";
 import { addDays, toDateStr } from "@/lib/dates";
 import type { CalEvent } from "@/imports/ics";
 import { planCalendarImport, titleKey } from "@/imports/ics";
+import { CHUNK_ERROR_TEXT, isChunkLoadError, loadChunk } from "@/lib/chunks";
 
 type Step = "pick" | "preview";
 type Read = { events: CalEvent[]; existing: Row<"timeSlots">[] };
 
 const defaultRange = () => {
-  const today = toDateStr(new Date());
+  const today = toDateStr(new Date()); // read when the dialog resets, not kept live
   return { from: addDays(today, -30), to: today };
 };
 
@@ -73,13 +74,16 @@ export function CalendarImportDialog({ open, onOpenChange }: { open: boolean; on
       let next: Read | null = null;
       let message: string | null = null;
       try {
-        const { parseIcs } = await import("@/imports/ics");
+        const { parseIcs } = await loadChunk(() => import("@/imports/ics"));
         const events = await parseIcs(await file.text(), range);
         const existing = await adapter.list("timeSlots", { range: { field: "date", from: range.from, to: range.to } });
         next = { events, existing };
       } catch (err) {
         console.error(err);
-        message = err instanceof Error && err.name === "IcsError" ? err.message : "Couldn't read that file.";
+        message =
+          err instanceof Error && err.name === "IcsError" ? err.message
+          : isChunkLoadError(err) ? CHUNK_ERROR_TEXT
+          : "Couldn't read that file.";
       }
       if (run !== latest.current) return;
       setRead(next);

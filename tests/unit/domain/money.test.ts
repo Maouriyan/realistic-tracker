@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  balanceDeltas, cashOnHand, isLiability, netWorth, outstanding, receivableStatus, totalsByKind,
+  balanceDeltas, cashOnHand, cleanMoney, isLiability, minorDigits, netWorth, outstanding, receivableStatus, roundToMinor,
+  totalsByKind,
 } from "@/domain/money";
 import type { AccountKind, Row } from "@/data/schema";
 
@@ -63,8 +64,11 @@ describe("totals", () => {
   it("netWorth = assets + owed to me - cards", () => {
     expect(netWorth(accounts, 200)).toBe(1400);
   });
-  it("netWorth includes archived accounts and avoids float drift", () => {
-    expect(netWorth([acct("b", "bank", 0.1), acct("x", "cash", 0.2, true)], 0)).toBe(0.3);
+  it("netWorth leaves out archived accounts", () => {
+    expect(netWorth([...accounts, acct("old", "savings", 900, true), acct("oldcard", "credit_card", 70, true)], 200)).toBe(1400);
+  });
+  it("netWorth avoids float drift", () => {
+    expect(netWorth([acct("b", "bank", 0.1), acct("x", "cash", 0.2)], 0)).toBe(0.3);
   });
   it("cashOnHand sums bank, cash and savings", () => {
     expect(cashOnHand(accounts)).toBe(1500);
@@ -96,5 +100,24 @@ describe("receivables", () => {
   });
   it("settled when paid in full even if due date passed", () => {
     expect(receivableStatus(rec({ dueDate: "2026-12-01" }), [pay(500)], "2026-12-22")).toBe("settled");
+  });
+});
+
+describe("currency minor units", () => {
+  it("minorDigits comes from Intl, with 2 as the fallback", () => {
+    expect([minorDigits("JPY"), minorDigits("USD"), minorDigits("INR"), minorDigits("KWD")]).toEqual([0, 2, 2, 3]);
+    expect(minorDigits(undefined)).toBe(2);
+    expect(minorDigits("NOT A CODE")).toBe(2);
+  });
+  it("roundToMinor rounds halves away from zero without float surprises", () => {
+    expect(roundToMinor(1.005, 2)).toBe(1.01);
+    expect(roundToMinor(-1.005, 2)).toBe(-1.01);
+    expect(roundToMinor(1234.5, 0)).toBe(1235);
+    expect(roundToMinor(1.2345, 3)).toBe(1.235);
+    expect(Object.is(roundToMinor(-0.001, 2), 0)).toBe(true);
+  });
+  it("cleanMoney clears float drift but keeps a third decimal", () => {
+    expect(cleanMoney(0.1 + 0.2)).toBe(0.3);
+    expect(cleanMoney(1.234 + 0.001)).toBe(1.235);
   });
 });

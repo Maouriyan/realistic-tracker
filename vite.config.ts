@@ -24,8 +24,10 @@ const CSP: Record<Exclude<Target, "dev">, string> = {
     "font-src 'self' data:", "connect-src 'self'", "worker-src 'self' blob:", "manifest-src 'self'",
     "object-src 'none'", "base-uri 'self'", "form-action 'none'",
   ].join("; "),
-  single:
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:",
+  single: [
+    "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src data: blob:",
+    "font-src data:", "connect-src 'none'", "worker-src blob:", "form-action 'none'", "base-uri 'none'",
+  ].join("; "),
 };
 
 function targetHtml(target: Target): Plugin {

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RestoreDialog } from "@/components/backup/RestoreDialog";
+import { Button } from "@/components/ui/button";
 import { StorageUnavailableError } from "@/data/adapter";
 import { useAdapter } from "@/data/hooks";
 import { StoragePersistedContext } from "@/data/persistence";
@@ -6,6 +8,38 @@ import { StoragePersistedContext } from "@/data/persistence";
 type State = { kind: "loading" } | { kind: "ready" } | { kind: "refused" } | { kind: "error"; message: string };
 
 const HOSTED_URL = "https://realistic-tracker.pages.dev/app/";
+const onHostedSite = () => typeof location !== "undefined" && location.origin === new URL(HOSTED_URL).origin;
+
+/**
+ * "Restore from backup" on a start-up screen. With storage that works (the data just couldn't be
+ * opened) it opens the restore dialog and tries again afterwards; without, it says where to go.
+ */
+function RestoreAction({ storageUsable, onRestored }: { storageUsable: boolean; onRestored: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [explain, setExplain] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" onClick={() => (storageUsable ? setOpen(true) : setExplain(true))}>
+        Restore from backup
+      </Button>
+      {explain && (
+        <p role="status" className="text-sm text-muted-foreground">
+          A backup can be restored only in a browser that lets Realistic Tracker save data. Open it in a normal
+          window or another browser, then go to Settings → Data → Restore.
+        </p>
+      )}
+      {storageUsable && (
+        <RestoreDialog
+          open={open}
+          onOpenChange={(o) => {
+            setOpen(o);
+            if (!o) onRestored();
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 function Screen({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -24,6 +58,7 @@ export function StorageGate({ children }: { children: ReactNode }) {
   // Asked once per launch; kept so a re-run effect (StrictMode) still hears the answer.
   const persistAsked = useRef<Promise<boolean> | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +80,11 @@ export function StorageGate({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [adapter]);
+  }, [adapter, attempt]);
+  const retry = () => {
+    setState({ kind: "loading" });
+    setAttempt((n) => n + 1);
+  };
 
   if (state.kind === "loading") {
     return (
@@ -61,12 +100,16 @@ export function StorageGate({ children }: { children: ReactNode }) {
           Private or incognito windows, and some browsers that open a downloaded file directly, block
           saving. Nothing was lost.
         </p>
-        <p>
-          <a className="font-medium text-primary underline" href={HOSTED_URL}>
-            Open the online version
-          </a>
-        </p>
-        <p className="text-sm text-muted-foreground">If you have a backup file, you can restore it there.</p>
+        {onHostedSite() ? (
+          <p>Try a normal (not private) window, or another browser.</p>
+        ) : (
+          <p>
+            <a className="font-medium text-primary underline" href={HOSTED_URL}>
+              Open the online version
+            </a>
+          </p>
+        )}
+        <RestoreAction storageUsable={false} onRestored={retry} />
       </Screen>
     );
   }
@@ -75,6 +118,8 @@ export function StorageGate({ children }: { children: ReactNode }) {
       <Screen title="Realistic Tracker couldn't start">
         <p>Something unexpected went wrong while opening your data.</p>
         <p className="rounded bg-muted p-3 font-mono text-sm">{state.message}</p>
+        <p>If you have a backup file, restoring it may fix this.</p>
+        <RestoreAction storageUsable onRestored={retry} />
       </Screen>
     );
   }

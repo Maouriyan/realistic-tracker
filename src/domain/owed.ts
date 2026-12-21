@@ -1,5 +1,5 @@
 import type { ReceivableKind, Row } from "@/data/schema";
-import { outstanding, receivableStatus, round2 } from "./money";
+import { outstanding, receivableStatus, cleanMoney } from "./money";
 
 export const RECEIVABLE_KIND_LABEL: Record<ReceivableKind, string> = {
   lent: "Lent",
@@ -33,7 +33,7 @@ export function owedEntries(
       return {
         receivable,
         payments: own,
-        received: round2(own.reduce((s, p) => s + p.amount, 0)),
+        received: cleanMoney(own.reduce((s, p) => s + p.amount, 0)),
         outstanding: outstanding(receivable, own),
         status: receivableStatus(receivable, own, today),
       };
@@ -50,7 +50,7 @@ export function sortOpen(entries: OwedEntry[]): OwedEntry[] {
 }
 
 export const totalOutstanding = (entries: OwedEntry[]): number =>
-  round2(entries.reduce((s, e) => s + e.outstanding, 0));
+  cleanMoney(entries.reduce((s, e) => s + e.outstanding, 0));
 
 /** Distinct people, grouped case-insensitively; shown as their most-used spelling (ties: the first alphabetically). */
 export function peopleOf(entries: OwedEntry[]): { key: string; name: string }[] {

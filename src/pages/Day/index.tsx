@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { DateNav } from "@/components/common/DateNav";
 import { useFormatters } from "@/data/hooks";
-import { toDateStr, type DateStr } from "@/lib/dates";
+import { type DateStr } from "@/lib/dates";
 import { BalanceToday } from "./BalanceToday";
 import { DayTransactions } from "./DayTransactions";
 import { HabitList } from "./HabitList";
@@ -11,6 +11,7 @@ import { JournalBox } from "./JournalBox";
 import { MoodPicker } from "./MoodPicker";
 import { Numbers } from "./Numbers";
 import { TaskBlocks } from "./TaskBlocks";
+import { useToday } from "@/lib/useToday";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -22,10 +23,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function DayPage() {
+  const today = useToday();
   const fmt = useFormatters();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { date?: string };
-  const date: DateStr = search.date ?? toDateStr(new Date());
+  const date: DateStr = search.date ?? today;
   const go = (next: DateStr) => void navigate({ to: "/day", search: { date: next } });
 
   // Phones stack the sections in this order; from lg the hours sit left and the rest stack right.

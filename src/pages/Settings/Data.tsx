@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useAdapter, useDerived, useFormatters, useSettings } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { deleteImportBatch, listImportBatches, type ImportBatch } from "@/data/repo/bankImport";
+import { loadChunk } from "@/lib/chunks";
 
 const RESET_WORD = "RESET";
 
@@ -107,8 +108,14 @@ export function Data() {
   const lastText = settings?.lastBackupAt ? fmt.dateTime(new Date(settings.lastBackupAt)) : null;
 
   const reset = async () => {
-    const { resetEverything } = await import("@/backup/restore");
-    await runWrite("the reset", () => resetEverything(adapter), { success: "Everything was deleted" });
+    await runWrite(
+      "the reset",
+      async () => {
+        const { resetEverything } = await loadChunk(() => import("@/backup/restore"));
+        await resetEverything(adapter);
+      },
+      { success: "Everything was deleted" },
+    );
   };
 
   return (

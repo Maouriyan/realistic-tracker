@@ -10,7 +10,7 @@ export const SCHEMA_VERSION = 1;
 export const APP_VERSION: string = __APP_VERSION__;
 
 /** Separator between labels sharing one half-hour cell. */
-export const LABEL_JOINER = " + ";
+export { LABEL_JOINER } from "@/data/repo/labels";
 export const YES = "Yes";
 
 export const SETUP_TYPES = ["Time category", "Habit", "Metric", "Money category", "Weekly group"] as const;

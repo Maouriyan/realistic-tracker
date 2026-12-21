@@ -1,11 +1,11 @@
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { balanceCheck, currentBalance, loggedExpense } from "@/domain/dailyBalance";
-import { toDateStr } from "@/lib/dates";
+import { useToday } from "@/lib/useToday";
 
 export function Balance() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const { data: balances } = useRows("dailyBalances");
   const { data: transactions } = useRows("transactions", { eq: { date: today } });
   const current = currentBalance(balances);

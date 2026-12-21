@@ -12,9 +12,10 @@ import { Label } from "@/components/ui/label";
 import { useAdapter, useFormatters, useNumberParser, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { applyBankImport, deleteImportBatch } from "@/data/repo/bankImport";
-import { balanceDeltas, round2 } from "@/domain/money";
+import { balanceDeltas, cleanMoney } from "@/domain/money";
 import type { BankMapping, BankRow } from "@/imports/bankCsv";
 import { rowKey } from "@/imports/rowKey";
+import { CHUNK_ERROR_TEXT, isChunkLoadError, loadChunk } from "@/lib/chunks";
 
 type Lib = typeof import("@/imports/bankCsv");
 type Step = "pick" | "mapping" | "preview";
@@ -96,11 +97,11 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
       let next: { lib: Lib; text: string } | null = null;
       let message: string | null = null;
       try {
-        const [lib, text] = await Promise.all([import("@/imports/bankCsv"), file.text()]);
+        const [lib, text] = await Promise.all([loadChunk(() => import("@/imports/bankCsv")), file.text()]);
         next = { lib, text };
       } catch (err) {
         console.error(err);
-        message = "Couldn't read that file.";
+        message = isChunkLoadError(err) ? CHUNK_ERROR_TEXT : "Couldn't read that file.";
       }
       if (run !== latest.current) return;
       setRead(next);
@@ -169,6 +170,13 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     );
   };
 
+  // Amounts like "1.234" read either way; when no amount settles it, say so by the decimal mark choice.
+  const decimalUnclear = useMemo(
+    () =>
+      !!read && !!mapping &&
+      read.lib.decimalMarkUnclear(read.lib.amountCells(mapping, read.lib.sampleColumns(read.text, mapping.skipRows))),
+    [read, mapping],
+  );
   const expenseTotal = (plan?.toAdd ?? []).filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
   const incomeTotal = (plan?.toAdd ?? []).filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
   const categorised = (plan?.toAdd ?? []).filter((t) => t.moneyCategoryId).length;
@@ -177,7 +185,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const labelOf = (id: string) => activeAccounts.find((a) => a.id === id)?.name ?? "";
   const target = activeAccounts.find((a) => a.id === accountId);
   const balanceAfter = target
-    ? round2(
+    ? cleanMoney(
         (plan?.toAdd ?? [])
           .flatMap((t) => balanceDeltas(t, new Map([[target.id, target.kind]])))
           .reduce((sum, d) => sum + d.delta, target.balance),
@@ -336,6 +344,11 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
                         <option value=".">Point (1,234.56)</option>
                         <option value=",">Comma (1.234,56)</option>
                       </NativeSelect>
+                      {decimalUnclear && (
+                        <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                          Check the decimal mark — 1.234 could be 1234 or 1.234.
+                        </p>
+                      )}
                     </div>
                   </div>
                   {mapping.amountMode === "signed" && (

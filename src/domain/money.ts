@@ -1,7 +1,34 @@
 import type { AccountKind, Row } from "@/data/schema";
 
-/** Round to 2 decimals so repeated adds never drift (0.1 + 0.2). */
-export const round2 = (x: number): number => Math.round(x * 100) / 100 + 0; // + 0 turns -0 into 0
+/**
+ * Clears float drift from sums of stored amounts (0.1 + 0.2 → 0.3) without dropping real digits,
+ * so it is right for any currency. Amounts are rounded to the currency's minor units when written
+ * (see roundToMinor); sums of those only need this.
+ */
+export const cleanMoney = (x: number): number => Math.round(x * 1e6) / 1e6 + 0; // + 0 turns -0 into 0
+
+const minorCache = new Map<string, number>();
+/** How many decimals the currency uses (JPY 0, USD 2, KWD 3), from Intl; 2 when unknown. */
+export function minorDigits(currency: string | null | undefined): number {
+  if (!currency) return 2;
+  let d = minorCache.get(currency);
+  if (d === undefined) {
+    try {
+      d = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+    } catch {
+      d = 2;
+    }
+    if (!Number.isInteger(d) || d! < 0 || d! > 6) d = 2;
+    minorCache.set(currency, d!);
+  }
+  return d!;
+}
+
+/** Rounds half away from zero to `digits` decimals; the exponent form avoids 1.005 → 1.00. */
+export function roundToMinor(x: number, digits: number): number {
+  const r = Number(`${Math.round(Number(`${Math.abs(x)}e${digits}`))}e-${digits}`);
+  return (x < 0 ? -r : r) + 0;
+}
 
 export const isLiability = (kind: AccountKind): boolean => kind === "credit_card";
 
@@ -13,7 +40,7 @@ export type Direction = "out" | "in";
  */
 export function flowDelta(kind: AccountKind, direction: Direction, amount: number): number {
   const sign = (direction === "out" ? -1 : 1) * (isLiability(kind) ? -1 : 1);
-  return round2(sign * amount);
+  return cleanMoney(sign * amount);
 }
 
 export interface BalanceDelta {
@@ -43,26 +70,26 @@ export function balanceDeltas(
 
 export function totalsByKind(accounts: Row<"accounts">[]): Record<AccountKind, number> {
   const out: Record<AccountKind, number> = { bank: 0, cash: 0, savings: 0, credit_card: 0 };
-  for (const a of accounts) out[a.kind] = round2(out[a.kind] + a.balance);
+  for (const a of accounts) out[a.kind] = cleanMoney(out[a.kind] + a.balance);
   return out;
 }
 
-/** Assets + outstanding owed to me − card balances. Archived accounts count until zeroed. */
+/** Assets + outstanding owed to me − card balances, over the accounts in use (archived ones left out). */
 export function netWorth(accounts: Row<"accounts">[], outstandingOwed: number): number {
-  const t = totalsByKind(accounts);
-  return round2(t.bank + t.cash + t.savings + outstandingOwed - t.credit_card);
+  const t = totalsByKind(accounts.filter((a) => !a.archived));
+  return cleanMoney(t.bank + t.cash + t.savings + outstandingOwed - t.credit_card);
 }
 
 /** bank + cash + savings, non-archived. */
 export function cashOnHand(accounts: Row<"accounts">[]): number {
-  return round2(
+  return cleanMoney(
     accounts.filter((a) => !a.archived && !isLiability(a.kind)).reduce((s, a) => s + a.balance, 0),
   );
 }
 
 export function outstanding(r: Row<"receivables">, payments: Row<"receivablePayments">[]): number {
   const paid = payments.reduce((s, p) => s + p.amount, 0);
-  return Math.max(0, round2(r.amount - paid));
+  return Math.max(0, cleanMoney(r.amount - paid));
 }
 
 export function receivableStatus(

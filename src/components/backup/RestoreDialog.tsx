@@ -11,6 +11,7 @@ import { runWrite } from "@/data/mutate";
 import type { TableName } from "@/data/schema";
 import type { RestoreIssue, RestoreMode, RestorePlan } from "@/backup/restore";
 import { backUpNow } from "@/components/backup/backUpNow";
+import { CHUNK_ERROR_TEXT, isChunkLoadError, loadChunk } from "@/lib/chunks";
 
 const TABLE_NAMES: Record<TableName, string> = {
   settings: "Preferences", categories: "Time categories", timeSlots: "Hours", habits: "Habits",
@@ -61,11 +62,12 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     void (async () => {
       let next: RestorePlan;
       try {
-        const { prepareRestore } = await import("@/backup/restore");
+        const { prepareRestore } = await loadChunk(() => import("@/backup/restore"));
         next = await prepareRestore(adapter, file, mode);
       } catch (err) {
         console.error(err);
-        next = { ok: false, errors: [{ sheet: "", row: 0, message: "Couldn't read that file." }] };
+        const message = isChunkLoadError(err) ? CHUNK_ERROR_TEXT : "Couldn't read that file.";
+        next = { ok: false, errors: [{ sheet: "", row: 0, message }] };
       }
       if (run !== latest.current) return;
       setPlan(next);

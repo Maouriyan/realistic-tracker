@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
-import { toDateStr } from "@/lib/dates";
 import { Panel, Stepper } from "./shared";
+import { useToday } from "@/lib/useToday";
 
 const FACES = ["😞", "🙁", "😐", "🙂", "😄"];
 /** Pastel, low to high; dark text sits on them like on category chips. */
@@ -10,6 +10,7 @@ const SCORE_COLORS = ["#fca5a5", "#fdba74", "#fde68a", "#bef264", "#86efac"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function MoodPixels() {
+  const today = useToday();
   const fmt = useFormatters();
   const [year, setYear] = useState(new Date().getFullYear());
   const { data: moods } = useRows("moods", { range: { field: "date", from: `${year}-01-01`, to: `${year}-12-31` } });
@@ -39,7 +40,7 @@ export function MoodPixels() {
                   return (
                     <span
                       key={date} data-pixel data-filled={score !== undefined} aria-hidden="true" title={title}
-                      className={`aspect-square rounded-sm ${score === undefined ? "bg-muted/60" : ""} ${date === toDateStr(new Date()) ? "ring-1 ring-ring" : ""}`}
+                      className={`aspect-square rounded-sm ${score === undefined ? "bg-muted/60" : ""} ${date === today ? "ring-1 ring-ring" : ""}`}
                       style={score === undefined ? undefined : { backgroundColor: SCORE_COLORS[score - 1] }}
                     />
                   );

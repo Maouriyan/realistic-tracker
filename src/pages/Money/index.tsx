@@ -3,11 +3,11 @@ import { useSearch } from "@tanstack/react-router";
 import { useFormatters, useRows } from "@/data/hooks";
 import { cashOnHand, netWorth, totalsByKind } from "@/domain/money";
 import { owedEntries, totalOutstanding } from "@/domain/owed";
-import { toDateStr } from "@/lib/dates";
 import { Accounts } from "./Accounts";
 import { Budgets } from "./Budgets";
 import { OwedToMe } from "./OwedToMe";
 import { Transactions } from "./Transactions";
+import { useToday } from "@/lib/useToday";
 
 function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
@@ -48,7 +48,7 @@ function Summary({ today }: { today: string }) {
 
 export default function MoneyPage() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const month = today.slice(0, 7);
   const search = useSearch({ strict: false }) as { section?: string };
 

@@ -11,7 +11,7 @@ The backup is an `.xlsx` workbook, `realistic-tracker-backup-YYYY-MM-DD.xlsx` (t
 - **Moments** (`updatedAt`, `Created`, Account history `When`, `_meta` `exportedAt`, and the timestamps in Preferences) are **ISO 8601 UTC text**, exactly as stored, such as `2026-12-21T08:00:00.123Z`. They are text on purpose: a date cell cannot carry a zone, and the merge rule compares `updatedAt` to the millisecond. If you type one by hand, use the same form (or leave it blank).
 - **`createdAt` is not exported**, except as `Created` on Setup rows. On import the parser sets `createdAt` to the row's `updatedAt` cell, or to `exportedAt` when that is blank (Setup rows use `Created`, falling back to `exportedAt`).
 - **Amounts and counts** are numbers, never text. A currency symbol or thousands separator in a cell makes it text.
-- **Yes/no columns** (`Archived`, `Counts as sleep`, `Get back`, `Done`, ...) hold `Yes`, or are blank for no.
+- **Yes/no columns** (`Archived`, `Counts as sleep`, `Get back`, `Done`, ...) hold `Yes`, or are blank for no. On import, `yes`, `y`, `true`, `1`, `x` and `✓` (any case) mean yes; `no`, `n`, `false`, `0` and blank mean no; anything else is reported with its sheet, row and column.
 - **Blank** means no value (`null`). An empty string and a missing value are the same thing.
 - **Order** is the sort position within its list (0, 1, 2, ...). Blank means "after the others".
 - **Times of day** (`Start`, `End`) and the Hours column headers are 24-hour `HH:mm` text, such as `09:30`.

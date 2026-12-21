@@ -8,6 +8,21 @@ describe("quotes", () => {
     expect(new Set(QUOTES.map((q) => q.text)).size).toBe(QUOTES.length);
   });
 
+  it("leaves out quotes whose wording or author isn't well attested", () => {
+    const texts = QUOTES.map((q) => q.text).join("\n");
+    for (const doubtful of [
+      "Energy and persistence", // not Franklin
+      "not through force", // not Ovid
+      "garden and a library", // a mistranslation of Cicero
+      "Well begun is half done", // a proverb, not Aristotle's own
+      "written without effort", // attributed to Johnson only at second hand
+      "Begin to be now", // not William James
+      "only end of life", // not traced to Stevenson
+    ]) {
+      expect(texts).not.toContain(doubtful);
+    }
+  });
+
   it("day of year counts calendar days", () => {
     expect(dayOfYear("2026-01-01")).toBe(1);
     expect(dayOfYear("2026-12-31")).toBe(365);

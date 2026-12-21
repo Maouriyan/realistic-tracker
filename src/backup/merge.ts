@@ -1,6 +1,6 @@
 import { habitLogId, metricLogId, slotId, uuid } from "@/data/ids";
 import { TABLES, emptySnapshot, type AccountKind, type Row, type Snapshot, type TableName } from "@/data/schema";
-import { balanceDeltas, flowDelta, round2, type BalanceDelta } from "@/domain/money";
+import { balanceDeltas, flowDelta, cleanMoney, type BalanceDelta } from "@/domain/money";
 import type { DateStr } from "@/lib/dates";
 
 /** `removed` is only ever non-zero for Replace: a merge keeps every row already here. */
@@ -115,7 +115,7 @@ function moneyDeltas(
 
 function sumByAccount(deltas: BalanceDelta[]): Map<string, number> {
   const out = new Map<string, number>();
-  for (const d of deltas) out.set(d.accountId, round2((out.get(d.accountId) ?? 0) + d.delta));
+  for (const d of deltas) out.set(d.accountId, cleanMoney((out.get(d.accountId) ?? 0) + d.delta));
   return out;
 }
 
@@ -151,7 +151,7 @@ function settleBalances(current: Snapshot, incoming: Snapshot, result: Snapshot,
     if (!other) continue;
     const incomingWins = other.updatedAt > mine.updatedAt;
     const base = incomingWins ? other.balance : mine.balance;
-    const balance = round2(base + ((incomingWins ? onlyCurrent : onlyIncoming).get(mine.id) ?? 0));
+    const balance = cleanMoney(base + ((incomingWins ? onlyCurrent : onlyIncoming).get(mine.id) ?? 0));
     const at = result.accounts.findIndex((a) => a.id === mine.id);
     if (balance !== result.accounts[at].balance) result.accounts[at] = { ...result.accounts[at], balance, updatedAt: now };
     if (balance !== mine.balance) {

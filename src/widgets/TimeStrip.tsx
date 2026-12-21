@@ -1,13 +1,13 @@
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { daySlotsMap, hoursByCategory, loggedHours } from "@/domain/hours";
-import { toDateStr } from "@/lib/dates";
+import { useToday } from "@/lib/useToday";
 
 const HALVES = Array.from({ length: 48 }, (_, i) => ({ hour: Math.floor(i / 2), half: i % 2 }));
 
 export function TimeStrip() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const { data: slots } = useRows("timeSlots", { eq: { date: today } });
   const { data: categories } = useRows("categories");
 

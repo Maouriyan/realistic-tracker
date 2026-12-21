@@ -147,8 +147,10 @@ export function createDexieAdapter(
     const t = table(name);
     const indexed = (INDEXES[name] ?? []) as string[];
     const range = filter?.range;
+    // Only a string or a finite number can be an index key (NaN would throw); other values are
+    // matched by applyFilter below instead.
     const eq = Object.entries(filter?.eq ?? {}).find(
-      ([k, v]) => indexed.includes(k) && (typeof v === "string" || typeof v === "number"),
+      ([k, v]) => indexed.includes(k) && (typeof v === "string" || (typeof v === "number" && Number.isFinite(v))),
     );
     let rows: Row<T>[];
     if (range && indexed.includes(range.field)) {

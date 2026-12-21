@@ -2,6 +2,7 @@ import type { StorageAdapter } from "../adapter";
 import { balanceId, habitLogId, journalId, metricLogId, moodId, slotId, uuid } from "../ids";
 import type { Row } from "../schema";
 import type { DateStr } from "@/lib/dates";
+import { minorDigits, roundToMinor } from "@/domain/money";
 
 export type Half = { hour: number; half: 0 | 1 };
 
@@ -80,9 +81,13 @@ export async function setMetric(a: StorageAdapter, date: DateStr, metricId: stri
   else await upsert(a, "metricLogs", id, { date, metricId, value });
 }
 
+/** Sets (or, with null, clears) the day's balance, rounded to the currency's minor units. */
 export async function setDailyBalance(a: StorageAdapter, date: DateStr, amount: number | null): Promise<void> {
   if (amount === null) await a.delete("dailyBalances", balanceId(date));
-  else await upsert(a, "dailyBalances", balanceId(date), { date, amount });
+  else {
+    const digits = minorDigits((await a.get("settings", "settings"))?.currency);
+    await upsert(a, "dailyBalances", balanceId(date), { date, amount: roundToMinor(amount, digits) });
+  }
 }
 
 // ---- task blocks ----

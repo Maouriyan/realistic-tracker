@@ -7,6 +7,7 @@ import { useAdapter, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { createImportRule, deleteImportRule, restoreImportRule, updateImportRule } from "@/data/repo/setup";
 import { IMPORT_SOURCES, type ImportSource } from "@/data/schema";
+import { byRuleOrder } from "@/imports/rules";
 
 const SOURCE_NAMES: Record<ImportSource, string> = { calendar: "Calendar event", bank: "Bank statement line" };
 const TARGET_HELP: Record<ImportSource, string> = { calendar: "time category", bank: "money category" };
@@ -42,8 +43,15 @@ export function ImportRules() {
           No rules yet. Add one below and imported calendar events or bank lines containing that text are filed for you.
         </p>
       ) : (
+        <>
+        <p className="text-sm text-muted-foreground">
+          First match wins: when an event or bank line matches more than one rule, the one higher in this list is used.
+        </p>
         <ul className="space-y-2">
-          {[...rules].sort((a, b) => a.match.localeCompare(b.match)).map((r) => (
+          {/* The order rules are tried in: per source, oldest first. */}
+          {[...rules]
+            .sort((a, b) => IMPORT_SOURCES.indexOf(a.source) - IMPORT_SOURCES.indexOf(b.source) || byRuleOrder(a, b))
+            .map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
               <span className="w-40 text-sm text-muted-foreground">{SOURCE_NAMES[r.source]}</span>
               <Input
@@ -78,6 +86,7 @@ export function ImportRules() {
             </li>
           ))}
         </ul>
+        </>
       )}
 
       <form onSubmit={(e) => void add(e)} className="flex flex-wrap items-end gap-2 rounded-md border border-dashed border-border p-2">

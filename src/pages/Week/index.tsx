@@ -14,6 +14,7 @@ import {
 import type { Row } from "@/data/schema";
 import { hoursByCategory } from "@/domain/hours";
 import { addDays, toDateStr, weekStartOf, type DateStr } from "@/lib/dates";
+import { useToday } from "@/lib/useToday";
 
 function WeekTask({ task }: { task: Row<"weeklyTasks"> }) {
   const a = useAdapter();
@@ -112,11 +113,12 @@ function HoursSummary({ weekStart }: { weekStart: DateStr }) {
 }
 
 export default function WeekPage() {
+  const today = useToday();
   const fmt = useFormatters();
   const settings = useSettings();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { date?: string };
-  const weekStart = weekStartOf(search.date ?? toDateStr(new Date()), settings?.weekStart ?? "mon");
+  const weekStart = weekStartOf(search.date ?? today, settings?.weekStart ?? "mon");
   const go = (d: DateStr) => void navigate({ to: "/week", search: { date: d } });
 
   const groups = useRows("weeklyTaskGroups").data.filter((g) => !g.archived).sort((x, y) => x.sortOrder - y.sortOrder);

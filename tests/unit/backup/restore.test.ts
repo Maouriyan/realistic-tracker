@@ -208,3 +208,44 @@ describe("apply works from the data as it is when you press Apply", () => {
     expect(await target.snapshot()).toEqual(before);
   });
 });
+
+describe("a backup whose Preferences sheet is empty", () => {
+  const emptyPrefs = async (source: Awaited<ReturnType<typeof seeded>>) => {
+    const wb = exportWorkbook(await source.snapshot());
+    wb.Sheets["Preferences"] = XLSX.utils.aoa_to_sheet([["Key", "Value"]]);
+    return fileOf(toBytes(wb));
+  };
+
+  it("Replace keeps this browser's settings, so the app stays set up", async () => {
+    const source = await seeded();
+    const target = await seeded();
+    const before = (await target.get("settings", "settings"))!;
+    const plan = await prepareRestore(target, await emptyPrefs(source), "replace");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(await plan.apply()).toEqual({ ok: true });
+    const after = (await target.get("settings", "settings"))!;
+    expect(after.onboarded).toBe(true);
+    expect(after.currency).toBe(before.currency);
+  });
+
+  it("Replace into a browser with no settings yet creates set-up defaults", async () => {
+    const source = await seeded();
+    const target = createMemoryAdapter();
+    await target.open();
+    const plan = await prepareRestore(target, await emptyPrefs(source), "replace");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(await plan.apply()).toEqual({ ok: true });
+    const after = await target.get("settings", "settings");
+    expect(after?.onboarded).toBe(true);
+  });
+
+  it("Merge keeps this browser's settings too", async () => {
+    const source = await seeded();
+    const target = await seeded();
+    const plan = await prepareRestore(target, await emptyPrefs(source), "merge");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(await plan.apply()).toEqual({ ok: true });
+    expect((await target.get("settings", "settings"))?.onboarded).toBe(true);
+  });
+});
+

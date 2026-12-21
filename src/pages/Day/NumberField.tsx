@@ -5,14 +5,15 @@ import { useNumberParser } from "@/data/hooks";
 /**
  * A number box that shows the formatted value, edits the raw one, and saves on blur or Enter.
  * An empty box clears the value (null). Text that isn't a number in the settings locale stays in
- * the box with an error under it, and nothing is saved.
+ * the box with an error under it, and nothing is saved. `onCommit` resolves true once saved; if
+ * the save fails, the typed text comes back into the box so it can be tried again.
  */
 export function NumberField({
   value, format, onCommit, label, className,
 }: {
   value: number | null;
   format: (n: number) => string;
-  onCommit: (value: number | null) => void;
+  onCommit: (value: number | null) => Promise<boolean>;
   label: string;
   className?: string;
 }) {
@@ -30,7 +31,11 @@ export function NumberField({
     }
     setError(null);
     setDraft(null);
-    if (parsed !== value) onCommit(parsed);
+    if (parsed === value) return;
+    const typed = draft;
+    void onCommit(parsed).then((saved) => {
+      if (!saved) setDraft((d) => d ?? typed);
+    });
   };
 
   return (

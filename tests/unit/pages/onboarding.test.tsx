@@ -23,6 +23,9 @@ describe("onboarding", () => {
     expect(
       await screen.findByText(/Your data stays in this browser on this device\. Nothing is sent anywhere\./),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("The online app and the downloaded file keep separate data. Use a backup to move between them."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Start tracking" }));
 
     await screen.findByRole("heading", { name: "Dashboard" });

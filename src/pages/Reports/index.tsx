@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { toDateStr } from "@/lib/dates";
 import { AccountHistory } from "./AccountHistory";
 import { BalanceReport } from "./BalanceReport";
 import { HabitsReport } from "./HabitsReport";
@@ -10,10 +9,12 @@ import { MoodPixels } from "./MoodPixels";
 import { RawTables } from "./RawTables";
 import { SpendingReport } from "./SpendingReport";
 import { lastDays, type DateRange } from "./helpers";
+import { useToday } from "@/lib/useToday";
 
 export default function ReportsPage() {
+  const today = useToday();
   // One range shared by the tabs that take a range; month and year tabs keep their own.
-  const [range, setRange] = useState<DateRange>(() => lastDays(toDateStr(new Date())));
+  const [range, setRange] = useState<DateRange>(() => lastDays(today));
   const shared = { range, onRange: setRange };
   return (
     <section className="space-y-4">

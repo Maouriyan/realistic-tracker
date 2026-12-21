@@ -2,14 +2,15 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { Progress } from "@/components/ui/progress";
 import { useFormatters, useRows, useSettings } from "@/data/hooks";
 import { budgetProgress, monthSpendByCategory, reimbursedByTx, spentBetween } from "@/domain/budget";
-import { round2 } from "@/domain/money";
-import { addDays, toDateStr, weekStartOf } from "@/lib/dates";
+import { cleanMoney } from "@/domain/money";
+import { addDays, weekStartOf } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
+import { useToday } from "@/lib/useToday";
 
 export function Spending() {
   const fmt = useFormatters();
   const weekStartSetting = useSettings()?.weekStart ?? "mon";
-  const today = toDateStr(new Date());
+  const today = useToday();
   const month = today.slice(0, 7);
   const weekFrom = weekStartOf(today, weekStartSetting);
   const weekTo = addDays(weekFrom, 6);
@@ -27,8 +28,8 @@ export function Spending() {
   const back = reimbursedByTx(receivables);
   const spend = monthSpendByCategory(txs, month, back);
   const budgets = budgetProgress(categories.filter((c) => c.kind === "expense" && !c.archived), spend);
-  const budget = round2(budgets.reduce((s, r) => s + r.budget, 0));
-  const budgetSpent = round2(budgets.reduce((s, r) => s + r.spent, 0));
+  const budget = cleanMoney(budgets.reduce((s, r) => s + r.budget, 0));
+  const budgetSpent = cleanMoney(budgets.reduce((s, r) => s + r.spent, 0));
   const over = budgetSpent > budget;
 
   const rows: [string, number][] = [

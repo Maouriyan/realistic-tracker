@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Row } from "@/data/schema";
 import {
-  descriptionKey, fitMapping, guessDecimalSeparator, guessMapping, sampleColumns, parseAmount, parseBankCsv, parseStoredMapping, pickKey, planBankImport, readCsvHeaders,
+  decimalMarkUnclear, descriptionKey, fitMapping, guessDecimalSeparator, guessMapping, sampleColumns, parseAmount, parseBankCsv, parseStoredMapping, pickKey, planBankImport, readCsvHeaders,
   type BankMapping,
 } from "@/imports/bankCsv";
 
@@ -309,6 +309,25 @@ describe("stored mappings", () => {
     const cols = sampleColumns(de, 0);
     expect(fitMapping({ ...signed }, headers, cols).decimalSeparator).toBe(",");
     expect(fitMapping({ ...european, decimalSeparator: "." }, headers, cols).decimalSeparator).toBe(".");
+  });
+
+  it("a re-fit keeps the saved decimal mark unless the file clearly says otherwise", () => {
+    const headers = ["Date", "Description", "Amount"];
+    const unclear = { Amount: ["1.234", "-2.500", "100"] };
+    expect(fitMapping({ ...signed, amountColumn: "Old", decimalSeparator: "," }, headers, unclear).decimalSeparator).toBe(",");
+    expect(fitMapping({ ...signed, amountColumn: "Old", decimalSeparator: "." }, headers, unclear).decimalSeparator).toBe(".");
+    const mixed = { Amount: ["45,67", "12.50"] }; // one vote each way: not clear, so keep it
+    expect(fitMapping({ ...signed, amountColumn: "Old", decimalSeparator: "." }, headers, mixed).decimalSeparator).toBe(".");
+    const comma = { Amount: ["45,67", "2.350,00"] };
+    expect(fitMapping({ ...signed, amountColumn: "Old", decimalSeparator: "." }, headers, comma).decimalSeparator).toBe(",");
+  });
+
+  it("says when every amount leaves the decimal mark unclear", () => {
+    expect(decimalMarkUnclear(["1.234", "-5.678", "100"])).toBe(true);
+    expect(decimalMarkUnclear(["1,234"])).toBe(true);
+    expect(decimalMarkUnclear(["1.234", "12.50"])).toBe(false);
+    expect(decimalMarkUnclear(["100", "25"])).toBe(false);
+    expect(decimalMarkUnclear([])).toBe(false);
   });
 
   it("keeps a mapping that fits the headers and re-guesses one that doesn't, keeping the other choices", () => {

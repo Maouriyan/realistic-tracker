@@ -5,14 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFormatters, useRows } from "@/data/hooks";
 import { owedEntries, sortOpen, totalOutstanding, type OwedEntry } from "@/domain/owed";
-import { toDateStr } from "@/lib/dates";
 import { PaymentDialog } from "@/pages/Money/OwedDialogs";
+import { useToday } from "@/lib/useToday";
 
 const SHOWN = 5;
 
 export function OwedToMe() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const { data: receivables } = useRows("receivables");
   const { data: payments } = useRows("receivablePayments");
   const [paying, setPaying] = useState<OwedEntry | null>(null);

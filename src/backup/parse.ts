@@ -614,11 +614,16 @@ class Rec {
     return iso ?? "";
   }
 
+  /** Yes/no: yes, y, true, 1, x or ✓ is yes; no, n, false, 0 or blank is no; anything else is an issue. */
   bool(col: string): boolean {
     const c = this.cell(col);
     if (isBlank(c)) return false;
     if (c!.t === "b") return c!.v === true;
-    return /^(yes|true|1|x)$/i.test(cellText(c!).trim());
+    const text = cellText(c!).trim();
+    if (/^(yes|y|true|1|x|✓)$/i.test(text)) return true;
+    if (/^(no|n|false|0)?$/i.test(text)) return false;
+    this.problem(col, `${col} must be Yes or No (or blank), not "${text}"`);
+    return false;
   }
 
   /** A number; blank is null. Text with a currency symbol or thousands separators is accepted. */

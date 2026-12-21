@@ -2,16 +2,16 @@ import { useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { firstLogDates, monthGrid, streaks } from "@/domain/habits";
-import { toDateStr } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
 import { shiftMonth } from "./helpers";
 import { Panel, Stepper } from "./shared";
+import { useToday } from "@/lib/useToday";
 
 const ALL_DAYS_FROM = "0000-01-01";
 
 export function HabitsReport() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const { from, to } = monthRange(month);
   const { data: allHabits } = useRows("habits");

@@ -1,5 +1,5 @@
 import type { Row } from "@/data/schema";
-import { outstanding, round2 } from "./money";
+import { outstanding, cleanMoney } from "./money";
 
 /** How much of each expense you'll get back: transaction id → its reimbursement's amount. */
 export type ReimbursedByTx = ReadonlyMap<string, number>;
@@ -7,7 +7,7 @@ export type ReimbursedByTx = ReadonlyMap<string, number>;
 /** Every reimbursement entry linked to an expense, settled or archived ones included (they still aren't spending). */
 export function reimbursedByTx(receivables: Pick<Row<"receivables">, "transactionId" | "amount">[]): Map<string, number> {
   const out = new Map<string, number>();
-  for (const r of receivables) if (r.transactionId) out.set(r.transactionId, round2((out.get(r.transactionId) ?? 0) + r.amount));
+  for (const r of receivables) if (r.transactionId) out.set(r.transactionId, cleanMoney((out.get(r.transactionId) ?? 0) + r.amount));
   return out;
 }
 
@@ -20,12 +20,12 @@ export function spendingAmount(t: Pick<Row<"transactions">, "id" | "type" | "amo
   if (t.type !== "expense") return 0;
   const back = reimbursed.get(t.id);
   if (back === undefined) return t.reimbursable ? 0 : t.amount;
-  return Math.max(0, round2(t.amount - back));
+  return Math.max(0, cleanMoney(t.amount - back));
 }
 
 /** Total spending from `from` to `to` (inclusive "YYYY-MM-DD" dates). */
 export function spentBetween(txs: Row<"transactions">[], from: string, to: string, reimbursed: ReimbursedByTx): number {
-  return round2(txs.reduce((s, t) => (t.date >= from && t.date <= to ? s + spendingAmount(t, reimbursed) : s), 0));
+  return cleanMoney(txs.reduce((s, t) => (t.date >= from && t.date <= to ? s + spendingAmount(t, reimbursed) : s), 0));
 }
 
 /** Spending per category for a "YYYY-MM" month. A category whose spending is all paid back is left out. */
@@ -37,7 +37,7 @@ export function monthSpendByCategory(
   const out = new Map<string | null, number>();
   for (const t of txs) {
     const spent = t.date.startsWith(month) ? spendingAmount(t, reimbursed) : 0;
-    if (spent > 0) out.set(t.moneyCategoryId, round2((out.get(t.moneyCategoryId) ?? 0) + spent));
+    if (spent > 0) out.set(t.moneyCategoryId, cleanMoney((out.get(t.moneyCategoryId) ?? 0) + spent));
   }
   return out;
 }
@@ -54,7 +54,7 @@ export function waitingToBePaidBack(
     if (r.kind !== "reimbursement" || r.archived || !r.transactionId || !txIds.has(r.transactionId)) continue;
     total += outstanding(r, payments.filter((p) => p.receivableId === r.id));
   }
-  return round2(total);
+  return cleanMoney(total);
 }
 
 export interface BudgetRow {

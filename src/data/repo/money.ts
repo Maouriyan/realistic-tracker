@@ -1,7 +1,9 @@
 import type { StorageAdapter } from "../adapter";
 import { uuid } from "../ids";
 import type { AccountKind, Row, TableName } from "../schema";
-import { balanceDeltas, flowDelta, outstanding, round2, type BalanceDelta, type Direction } from "@/domain/money";
+import {
+  balanceDeltas, cleanMoney, flowDelta, minorDigits, outstanding, roundToMinor, type BalanceDelta, type Direction,
+} from "@/domain/money";
 import { assertUniqueLabel } from "./labels";
 
 export type TxDraft = Omit<Row<"transactions">, "id" | "createdAt" | "updatedAt">;
@@ -14,7 +16,9 @@ export class MoneyRuleError extends Error {
   }
 }
 
-const TX_TABLES: TableName[] = ["transactions", "accounts", "accountLogs", "receivables", "receivablePayments"];
+// "settings" is read for the currency, to round amounts to its minor units.
+const TX_TABLES: TableName[] = ["transactions", "accounts", "accountLogs", "receivables", "receivablePayments", "settings"];
+const ACCOUNT_TABLES: TableName[] = ["accounts", "accountLogs", "settings"];
 const RECEIVABLE_TABLES = TX_TABLES;
 const PAYMENTS_FIRST = "Remove the payments recorded against this first";
 const MORE_THAN_EXPENSE = "What you'll get back can't be more than the expense";
@@ -22,6 +26,11 @@ const BELOW_GET_BACK = "The expense can't be less than what you'll get back — 
 
 const now = () => new Date().toISOString();
 const negate = (ds: BalanceDelta[]): BalanceDelta[] => ds.map((d) => ({ ...d, delta: -d.delta }));
+
+/** Rounds a typed amount to the currency's minor units (JPY 0, USD 2, KWD 3; 2 before setup). */
+async function toMinor(a: StorageAdapter, x: number): Promise<number> {
+  return roundToMinor(x, minorDigits((await a.get("settings", "settings"))?.currency));
+}
 
 async function kindsOf(a: StorageAdapter): Promise<Map<string, AccountKind>> {
   return new Map((await a.list("accounts")).map((x) => [x.id, x.kind]));
@@ -38,13 +47,13 @@ async function flow(a: StorageAdapter, accountId: string | null, direction: Dire
 /** Apply summed deltas, writing the account and one log row per account whose balance changed. */
 async function applyDeltas(a: StorageAdapter, deltas: BalanceDelta[]): Promise<void> {
   const net = new Map<string, number>();
-  for (const d of deltas) net.set(d.accountId, round2((net.get(d.accountId) ?? 0) + d.delta));
+  for (const d of deltas) net.set(d.accountId, cleanMoney((net.get(d.accountId) ?? 0) + d.delta));
   for (const [accountId, delta] of net) {
     if (delta === 0) continue;
     const acct = await a.get("accounts", accountId);
     if (!acct) throw new MoneyRuleError("That account no longer exists");
     const at = now();
-    const balance = round2(acct.balance + delta);
+    const balance = cleanMoney(acct.balance + delta);
     await a.put("accounts", { ...acct, balance, updatedAt: at });
     await a.put("accountLogs", {
       id: uuid(), accountId, at, action: "transaction", balance, previousBalance: acct.balance,
@@ -66,12 +75,12 @@ export async function createAccount(
   a: StorageAdapter,
   input: { name: string; kind: AccountKind; balance: number; sortOrder?: number },
 ): Promise<Row<"accounts">> {
-  return a.transaction(["accounts", "accountLogs"], async (tx) => {
+  return a.transaction(ACCOUNT_TABLES, async (tx) => {
     await assertUniqueLabel(tx, "accounts", input.name);
     const at = now();
     const sortOrder = input.sortOrder ?? (await tx.list("accounts")).length;
     const row = {
-      id: uuid(), name: input.name.trim(), kind: input.kind, balance: round2(input.balance),
+      id: uuid(), name: input.name.trim(), kind: input.kind, balance: await toMinor(tx, input.balance),
       sortOrder, archived: false, createdAt: at, updatedAt: at,
     };
     await tx.put("accounts", row);
@@ -93,11 +102,11 @@ export async function reconcileAccount(
   newBalance: number,
   opts: { action?: "reconciled" | "import adjustment"; logId?: string } = {},
 ): Promise<Row<"accounts">> {
-  return a.transaction(["accounts", "accountLogs"], async (tx) => {
+  return a.transaction(ACCOUNT_TABLES, async (tx) => {
     const acct = await tx.get("accounts", accountId);
     if (!acct) throw new MoneyRuleError("That account no longer exists");
     const at = now();
-    const next = { ...acct, balance: round2(newBalance), updatedAt: at };
+    const next = { ...acct, balance: await toMinor(tx, newBalance), updatedAt: at };
     await tx.put("accounts", next);
     await tx.put("accountLogs", {
       id: opts.logId ?? uuid(), accountId, at, action: opts.action ?? "reconciled", balance: next.balance,
@@ -118,7 +127,7 @@ export async function addTransaction(a: StorageAdapter, draft: TxDraft): Promise
   return a.transaction(TX_TABLES, async (tx) => {
     const at = now();
     // `reimbursable` is owned by markReimbursable, which creates the receivable it depends on.
-    const row = { ...draft, amount: round2(draft.amount), reimbursable: false, id: uuid(), createdAt: at, updatedAt: at };
+    const row = { ...draft, amount: await toMinor(tx, draft.amount), reimbursable: false, id: uuid(), createdAt: at, updatedAt: at };
     await tx.put("transactions", row);
     await applyDeltas(tx, balanceDeltas(row, await kindsOf(tx)));
     return row;
@@ -151,8 +160,8 @@ export async function updateTransaction(
   input: TxDraft,
   getBack?: number,
 ): Promise<Row<"transactions">> {
-  const draft = { ...input, amount: round2(input.amount) };
   return a.transaction(TX_TABLES, async (tx) => {
+    const draft = { ...input, amount: await toMinor(tx, input.amount) };
     const old = await tx.get("transactions", id);
     if (!old) throw new MoneyRuleError("That transaction no longer exists");
     const receivable = await linkedReceivable(tx, id);
@@ -161,9 +170,9 @@ export async function updateTransaction(
         throw new MoneyRuleError("This expense is marked as being paid back — remove that first to change its type");
       }
       const payments = await paymentsOf(tx, receivable.id);
-      const received = round2(payments.reduce((s, p) => s + p.amount, 0));
+      const received = cleanMoney(payments.reduce((s, p) => s + p.amount, 0));
       const full = receivable.amount >= old.amount;
-      const back = getBack !== undefined ? round2(getBack) : full ? draft.amount : receivable.amount;
+      const back = getBack !== undefined ? await toMinor(tx, getBack) : full ? draft.amount : receivable.amount;
       if (getBack === undefined && full && draft.amount < received) {
         throw new MoneyRuleError(
           "This expense has already been partly paid back — the amount can't go below what you received",
@@ -259,7 +268,7 @@ export async function lendMoney(
   return a.transaction(RECEIVABLE_TABLES, async (tx) => {
     const at = now();
     const row: Row<"receivables"> = {
-      id: uuid(), who: input.who, kind: "lent", reason: input.reason, amount: round2(input.amount), date: input.date,
+      id: uuid(), who: input.who, kind: "lent", reason: input.reason, amount: await toMinor(tx, input.amount), date: input.date,
       dueDate: input.dueDate ?? null, fromAccountId: input.fromAccountId ?? null, transactionId: null,
       settledAt: null, archived: false, createdAt: at, updatedAt: at,
     };
@@ -281,14 +290,14 @@ export async function updateReceivable(
     if (!r) throw new MoneyRuleError("That entry no longer exists");
     const who = patch.who === undefined ? r.who : patch.who.trim();
     if (!who) throw new MoneyRuleError("Say who owes you");
-    const amount = patch.amount === undefined ? r.amount : round2(patch.amount);
+    const amount = patch.amount === undefined ? r.amount : await toMinor(tx, patch.amount);
     if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
     if (amount !== r.amount && r.transactionId) {
       const expense = await tx.get("transactions", r.transactionId);
       if (expense && amount > expense.amount) throw new MoneyRuleError(MORE_THAN_EXPENSE);
     }
     const payments = await paymentsOf(tx, id);
-    const received = round2(payments.reduce((s, p) => s + p.amount, 0));
+    const received = cleanMoney(payments.reduce((s, p) => s + p.amount, 0));
     if (amount < received) {
       throw new MoneyRuleError("The amount can't go below what has already been received");
     }
@@ -324,7 +333,7 @@ export async function markReimbursable(
     if (t.reimbursable || (await linkedReceivable(tx, transactionId))) {
       throw new MoneyRuleError("This expense is already marked as being paid back");
     }
-    const amount = input.amount === undefined ? t.amount : round2(input.amount);
+    const amount = input.amount === undefined ? t.amount : await toMinor(tx, input.amount);
     if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero to get back");
     if (amount > t.amount) throw new MoneyRuleError(MORE_THAN_EXPENSE);
     const at = now();
@@ -360,7 +369,7 @@ export async function recordPayment(
   return a.transaction(RECEIVABLE_TABLES, async (tx) => {
     const r = await tx.get("receivables", receivableId);
     if (!r) throw new MoneyRuleError("That entry no longer exists");
-    const amount = round2(input.amount);
+    const amount = await toMinor(tx, input.amount);
     if (!(amount > 0)) throw new MoneyRuleError("Enter an amount above zero");
     const payments = await paymentsOf(tx, receivableId);
     const left = outstanding(r, payments);
@@ -371,7 +380,7 @@ export async function recordPayment(
       note: input.note, createdAt: at, updatedAt: at,
     };
     await tx.put("receivablePayments", row);
-    if (round2(left - amount) === 0) await tx.put("receivables", { ...r, settledAt: at, updatedAt: at });
+    if (cleanMoney(left - amount) === 0) await tx.put("receivables", { ...r, settledAt: at, updatedAt: at });
     await applyDeltas(tx, await flow(tx, row.toAccountId, "in", row.amount));
     return row;
   });

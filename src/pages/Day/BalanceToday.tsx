@@ -20,7 +20,8 @@ export function BalanceToday({ date }: { date: DateStr }) {
   const logged = loggedExpense(transactions);
   const check = balanceCheck(balances, date, logged);
   const canFill = accounts.some((x) => !x.archived && !isLiability(x.kind));
-  const save = (amount: number | null) => void runWrite("your balance", () => setDailyBalance(a, date, amount));
+  const save = async (amount: number | null) =>
+    (await runWrite("your balance", async () => { await setDailyBalance(a, date, amount); return true; })) === true;
 
   return (
     <div className="space-y-2">
@@ -38,7 +39,7 @@ export function BalanceToday({ date }: { date: DateStr }) {
         <button
           type="button"
           className="text-sm text-primary underline-offset-4 hover:underline"
-          onClick={() => save(cashOnHand(accounts))}
+          onClick={() => void save(cashOnHand(accounts))}
         >
           Fill from accounts
         </button>

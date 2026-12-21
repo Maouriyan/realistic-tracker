@@ -6,7 +6,7 @@ import { App } from "@/App";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
 import type { StorageAdapter } from "@/data/adapter";
 import { guessDefaults } from "@/data/localeDefaults";
-import { createItem, seedStarterSet } from "@/data/repo/setup";
+import { createImportRule, createItem, seedStarterSet } from "@/data/repo/setup";
 
 const stamp = { createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
 
@@ -40,6 +40,39 @@ describe("settings", () => {
     expect(await screen.findByText("A habit called “water” already exists")).toBeInTheDocument();
     expect(await adapter.list("habits")).toHaveLength(1);
     expect(screen.queryByText(/Couldn't save/)).not.toBeInTheDocument();
+  });
+
+  it("a time category with “ + ” in its name is refused with the reason", async () => {
+    const adapter = await setup();
+    const before = (await adapter.list("categories")).length;
+    const user = await open(adapter, "Time categories");
+    await user.type(await screen.findByRole("textbox", { name: "New category name" }), "Food + Family");
+    await user.click(screen.getByRole("button", { name: "Add category" }));
+    expect(await screen.findByText(/A time category's name can't contain “ \+ ”/)).toBeInTheDocument();
+    expect(await adapter.list("categories")).toHaveLength(before);
+    expect(screen.queryByText(/Couldn't save/)).not.toBeInTheDocument();
+  });
+
+  it("import rules are listed in the order they're tried, with a first-match hint", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const adapter = await setup();
+    const cat = (await adapter.list("categories"))[0];
+    const money = (await adapter.list("moneyCategories"))[0];
+    try {
+      vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
+      await createImportRule(adapter, { source: "bank", match: "zebra", targetId: money.id });
+      vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
+      await createImportRule(adapter, { source: "calendar", match: "meeting", targetId: cat.id });
+      vi.setSystemTime(new Date("2026-12-03T09:00:00Z"));
+      await createImportRule(adapter, { source: "bank", match: "apple", targetId: money.id });
+    } finally {
+      vi.useRealTimers();
+    }
+    await open(adapter, "Import rules");
+    await screen.findByRole("textbox", { name: "Keyword for rule zebra" });
+    const order = screen.getAllByRole("textbox", { name: /^Keyword for rule / }).map((el) => (el as HTMLInputElement).value);
+    expect(order).toEqual(["meeting", "zebra", "apple"]); // calendar rules, then bank, oldest first
+    expect(screen.getByText(/First match wins/)).toBeInTheDocument();
   });
 
   it("renaming to an existing label shows the message and keeps the typed text", async () => {

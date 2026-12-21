@@ -6,6 +6,7 @@ import { CATEGORY_TEXT } from "@/data/palette";
 import { hoursByCategory } from "@/domain/hours";
 import { addDays, datesBetween, parseDateStr, toDateStr, weekStartOf, type DateStr } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useToday } from "@/lib/useToday";
 
 /** Calm red → green, scores 1–5. */
 const MOOD_COLORS = ["#e57373", "#f0a07a", "#e8cf6e", "#a5cf7a", "#5fb878"] as const;
@@ -22,7 +23,7 @@ export default function CalendarPage() {
   const settings = useSettings();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { date?: string };
-  const today = toDateStr(new Date());
+  const today = useToday();
   const month = firstOfMonth(search.date ?? today);
   const go = (d: DateStr) => void navigate({ to: "/calendar", search: { date: d } });
 

@@ -32,7 +32,7 @@ export function Numbers({ date }: { date: DateStr }) {
               className="h-10 w-28 text-right"
               value={values.get(m.id) ?? null}
               format={(n) => fmt.number(n, m.decimals)}
-              onCommit={(v) => void runWrite(m.label, () => setMetric(a, date, m.id, v))}
+              onCommit={async (v) => (await runWrite(m.label, async () => { await setMetric(a, date, m.id, v); return true; })) === true}
             />
             <span className="w-12 text-xs text-muted-foreground">{m.unit}</span>
           </div>

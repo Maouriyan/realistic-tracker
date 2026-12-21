@@ -53,4 +53,21 @@ describe("runWrite", () => {
     expect(result).toBeUndefined();
     expect(toastError).toHaveBeenCalledWith("Remove the payments recorded against this first");
   });
+
+  it("a call site can say what really happened when a save fails, with an action", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onClick = vi.fn();
+    await runWrite("your journal", async () => { throw new Error("boom"); }, {
+      failure: { message: "Couldn't save your journal.", action: { label: "Copy text", onClick } },
+    });
+    expect(toastError).toHaveBeenCalledWith("Couldn't save your journal.", { action: { label: "Copy text", onClick } });
+  });
+
+  it("a failed undo says nothing changed, not that the input is still there", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await runWrite("a habit", async () => 1, { undo: async () => { throw new Error("boom"); } });
+    toastFn.mock.calls[0][1].action.onClick();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't undo that, so nothing changed. You can make the change by hand."));
+  });
 });
+

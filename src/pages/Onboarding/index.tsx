@@ -193,6 +193,9 @@ export default function OnboardingPage() {
             Settings → Data. If you use the downloaded file, keep it in the same folder — some browsers tie your data to
             where the file lives.
           </p>
+          <p className="leading-relaxed">
+            The online app and the downloaded file keep separate data. Use a backup to move between them.
+          </p>
           <Button variant="outline" onClick={() => setRestoreOpen(true)} disabled={busy}>
             Restore from a backup instead
           </Button>

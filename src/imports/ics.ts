@@ -2,6 +2,7 @@ import { slotId } from "@/data/ids";
 import type { Row } from "@/data/schema";
 import { addDays, datesBetween, parseDateStr, toDateStr, type DateStr } from "@/lib/dates";
 import { matchRule } from "./rules";
+import { loadChunk } from "@/lib/chunks";
 
 export type CalEvent = { uid: string; title: string; start: Date; end: Date; allDay: boolean };
 
@@ -59,7 +60,7 @@ function toDate(t: IcalTime): Date {
  * ical.js is loaded here, on first use, so it stays out of the main bundle.
  */
 export async function parseIcs(text: string, range: { from: DateStr; to: DateStr }): Promise<CalEvent[]> {
-  const ICAL = (await import("ical.js")).default;
+  const ICAL = (await loadChunk(() => import("ical.js"))).default;
 
   let root: IcalComponent;
   try {

@@ -117,7 +117,7 @@ test("dist/_headers and the CSP meta tags agree and carry the security headers",
   const landing = metaCsp(path.join(dist, "index.html"));
   expect(app).toContain("connect-src 'self'");
   expect(single).toBe(
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:",
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:; form-action 'none'; base-uri 'none'",
   );
   for (const csp of [app, single, landing]) expect(headers).toContain(`Content-Security-Policy: ${csp}`);
   // Cloudflare "pretty URLs" redirect /x.html -> /x, /index.html -> / and /app/index.html -> /app/,

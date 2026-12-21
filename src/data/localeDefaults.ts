@@ -68,3 +68,13 @@ export function guessDefaults(locale: string): LocaleDefaults {
     clock,
   };
 }
+
+/** The browser's language if Intl accepts it, else en-US. */
+export function browserLocale(): string {
+  const l = typeof navigator !== "undefined" ? navigator.language : "";
+  try {
+    return l && Intl.getCanonicalLocales(l).length === 1 ? l : "en-US";
+  } catch {
+    return "en-US";
+  }
+}

@@ -4,6 +4,7 @@ import type { Filter, StorageAdapter } from "./adapter";
 import type { Row, TableName } from "./schema";
 import { makeFormatters, type Formatters } from "@/lib/format";
 import { makeNumberParser, type NumberParser } from "@/lib/parse";
+import { browserLocale } from "@/data/localeDefaults";
 
 export const AdapterContext = createContext<StorageAdapter | null>(null);
 
@@ -71,7 +72,7 @@ function useMemoFormatters(locale?: string, currency?: string, clock?: "12h" | "
   return useMemo(
     () =>
       makeFormatters({
-        locale: locale ?? defaultLocale(),
+        locale: locale ?? browserLocale(),
         currency: currency ?? "USD",
         clock: clock ?? "24h",
       }),
@@ -82,14 +83,6 @@ function useMemoFormatters(locale?: string, currency?: string, clock?: "12h" | "
 /** Reads and writes typed numbers in the settings locale (the browser's before settings exist). */
 export function useNumberParser(): NumberParser {
   const locale = useSettings()?.locale;
-  return useMemo(() => makeNumberParser(locale ?? defaultLocale()), [locale]);
+  return useMemo(() => makeNumberParser(locale ?? browserLocale()), [locale]);
 }
 
-function defaultLocale(): string {
-  const l = typeof navigator !== "undefined" ? navigator.language : "";
-  try {
-    return l && Intl.getCanonicalLocales(l).length === 1 ? l : "en-US";
-  } catch {
-    return "en-US";
-  }
-}

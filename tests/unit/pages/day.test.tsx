@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { App } from "@/App";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
@@ -225,5 +225,56 @@ describe("date navigation", () => {
     expect(await screen.findByText(/December 11, 2026/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Today" }));
     await waitFor(() => expect(screen.queryByText(/December 11, 2026/)).not.toBeInTheDocument());
+  });
+
+  it("with no date chosen, follows the new day when you come back to the tab", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 10, 22, 0, 0));
+      const a = await setup();
+      render(<App adapter={a} history={createMemoryHistory({ initialEntries: ["/day"] })} />);
+      expect(await screen.findByLabelText("Go to date")).toHaveValue("2026-12-10");
+      vi.setSystemTime(new Date(2026, 11, 11, 7, 0, 0));
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(screen.getByLabelText("Go to date")).toHaveValue("2026-12-11"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// Last in the file: its toasts name a date, and toasts outlive a test.
+describe("when a save fails", () => {
+  it("a number box keeps what you typed, so “Your input is still here” is true", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = await setup();
+    const user = await open(a);
+    const put = vi.spyOn(a, "put").mockRejectedValue(new Error("disk full"));
+    const box = await screen.findByRole("textbox", { name: "Balance today" });
+    await user.type(box, "1234");
+    await user.tab();
+    expect(await screen.findByText("Couldn't save your balance. Your input is still here — try again.")).toBeInTheDocument();
+    await waitFor(() => expect(box).toHaveValue("1234"));
+    put.mockRestore();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("a journal that can't be saved as you leave the day offers to copy the text", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = await setup();
+    const user = await open(a);
+    const box = await screen.findByRole("textbox", { name: "Journal" });
+    fireEvent.change(box, { target: { value: "Words to keep" } });
+    // The save fails only after the day's editor has closed.
+    const put = vi.spyOn(a, "put").mockImplementation(
+      () => new Promise((_, reject) => setTimeout(() => reject(new Error("disk full")), 100)),
+    );
+    await user.click(screen.getByRole("button", { name: "Next day" })); // unmounts this day's editor
+    const toastEl = (await screen.findByText(/Couldn't save your journal for/)).closest("li") as HTMLElement;
+    expect(toastEl).not.toHaveTextContent("Your input is still here");
+    await user.click(within(toastEl).getByRole("button", { name: "Copy text" }));
+    expect(await navigator.clipboard.readText()).toBe("Words to keep"); // user-event's clipboard
+    put.mockRestore();
+    vi.mocked(console.error).mockRestore();
   });
 });

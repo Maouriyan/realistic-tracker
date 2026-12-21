@@ -86,6 +86,22 @@ describe("parseWorkbook leniency", () => {
     });
     expect(parseWorkbook(wb).snapshot.accounts.map((a) => a.archived)).toEqual([true, true, true, true, false]);
   });
+
+  it("reads yes, y, true, 1, x and ✓ as yes; no, n, false, 0 and blank as no", () => {
+    const yes = ["yes", "Y", "TRUE", 1, "1", "X", "✓", true];
+    const no = ["no", "N", "False", 0, "0", null, false];
+    const rows = [...yes, ...no].map((v, i) => [`A${i}`, "bank", 1, v]);
+    const { snapshot, errors } = parseWorkbook(book({ Accounts: [["Name", "Kind", "Balance", "Archived"], ...rows] }));
+    expect(errors).toEqual([]);
+    expect(snapshot.accounts.map((a) => a.archived)).toEqual([...yes.map(() => true), ...no.map(() => false)]);
+  });
+
+  it("anything else in a yes/no column is an issue naming the sheet, row and column", () => {
+    const wb = book({ Accounts: [["Name", "Kind", "Balance", "Archived"], ["A", "bank", 1, "maybe"]] });
+    expect(parseWorkbook(wb).errors).toEqual([
+      expect.objectContaining({ sheet: "Accounts", row: 2, column: "Archived", message: expect.stringContaining("maybe") }),
+    ]);
+  });
 });
 
 describe("parseWorkbook validation", () => {

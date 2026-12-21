@@ -3,14 +3,14 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { monthSpendByCategory, reimbursedByTx, spentBetween, waitingToBePaidBack } from "@/domain/budget";
-import { toDateStr } from "@/lib/dates";
 import { monthRange } from "@/pages/Money/month";
 import { CHIP_TEXT, GRID_STROKE, LINE_COLOR, TICK, shiftMonth } from "./helpers";
 import { Panel, Stepper } from "./shared";
+import { useToday } from "@/lib/useToday";
 
 export function SpendingReport() {
   const fmt = useFormatters();
-  const today = toDateStr(new Date());
+  const today = useToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const windowFrom = monthRange(shiftMonth(month, -11)).from;
   const windowTo = monthRange(month).to;

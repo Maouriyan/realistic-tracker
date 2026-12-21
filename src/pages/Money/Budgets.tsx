@@ -2,7 +2,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { Progress } from "@/components/ui/progress";
 import { useFormatters, useRows } from "@/data/hooks";
 import { budgetProgress, monthSpendByCategory, reimbursedByTx, waitingToBePaidBack } from "@/domain/budget";
-import { round2 } from "@/domain/money";
+import { cleanMoney } from "@/domain/money";
 import { monthRange } from "./month";
 
 /** Budgets, income vs expense and "Waiting to be paid back" for one "YYYY-MM" month. */
@@ -15,8 +15,8 @@ export function Budgets({ month }: { month: string }) {
   const { data: payments } = useRows("receivablePayments");
 
   const spend = monthSpendByCategory(txs, month, reimbursedByTx(receivables));
-  const expenses = round2([...spend.values()].reduce((s, v) => s + v, 0));
-  const income = round2(txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0));
+  const expenses = cleanMoney([...spend.values()].reduce((s, v) => s + v, 0));
+  const income = cleanMoney(txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0));
   const waiting = waitingToBePaidBack(txs, receivables, payments);
   const names = new Map(categories.map((c) => [c.id, c.label]));
   const rows = budgetProgress(categories.filter((c) => c.kind === "expense" && !c.archived), spend);
@@ -49,7 +49,7 @@ export function Budgets({ month }: { month: string }) {
                   value={percent === null ? 100 : Math.min(100, percent)}
                   className={over ? "bg-destructive/20 [&>div]:bg-destructive" : undefined}
                 />
-                {over && <p className="text-xs text-destructive">Over by {fmt.money(round2(r.spent - r.budget))}</p>}
+                {over && <p className="text-xs text-destructive">Over by {fmt.money(cleanMoney(r.spent - r.budget))}</p>}
               </li>
             );
           })}

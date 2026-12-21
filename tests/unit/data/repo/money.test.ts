@@ -11,6 +11,8 @@ import { DuplicateLabelError, assertUniqueLabel } from "@/data/repo/labels";
 import { monthSpendByCategory } from "@/domain/budget";
 import { outstanding, receivableStatus } from "@/domain/money";
 import { ADAPTERS } from "./adapters";
+import { seedStarterSet } from "@/data/repo/setup";
+import { guessDefaults } from "@/data/localeDefaults";
 
 describe.each(ADAPTERS)("%s adapter", (_name, make) => {
   let a: StorageAdapter;
@@ -385,6 +387,36 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
       expect((await a.get("receivables", l.id))!.settledAt).not.toBeNull();
       const u = await updateTransaction(a, t.id, draft({ amount: 0.1 + 0.2 }));
       expect(u.amount).toBe(0.3);
+    });
+
+    const useCurrency = async (currency: string) => {
+      await seedStarterSet(a, "blank", { ...guessDefaults("en-US"), currency });
+    };
+
+    it("rounds to the currency's own minor units: none for JPY", async () => {
+      await useCurrency("JPY");
+      const t = await addTransaction(a, draft({ amount: 1234.6 }));
+      expect(t.amount).toBe(1235);
+      expect(await bal(bank)).toBe(1000 - 1235);
+      const acct = await createAccount(a, { name: "Wallet", kind: "cash", balance: 99.5 });
+      expect(acct.balance).toBe(100);
+      expect((await reconcileAccount(a, bank, 10.4)).balance).toBe(10);
+      const l = await lendMoney(a, { who: "S", amount: 0.6, reason: "", date: "2026-12-10" });
+      expect(l.amount).toBe(1);
+    });
+
+    it("keeps three decimals for KWD", async () => {
+      await useCurrency("KWD");
+      const t = await addTransaction(a, draft({ amount: 1.2345 }));
+      expect(t.amount).toBe(1.235);
+      expect(await bal(bank)).toBe(998.765);
+      const p = await lendMoney(a, { who: "S", amount: 0.0015, reason: "", date: "2026-12-10" });
+      expect(p.amount).toBe(0.002);
+    });
+
+    it("rounds halves up, without float surprises (1.005 → 1.01)", async () => {
+      await useCurrency("USD");
+      expect((await addTransaction(a, draft({ amount: 1.005 }))).amount).toBe(1.01);
     });
   });
 

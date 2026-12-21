@@ -10,6 +10,30 @@ import { STARTER_SETS, WEIGHT_UNIT, type StarterSetKey } from "../starterSets";
 const color = (i: number) => CATEGORY_PALETTE[i % CATEGORY_PALETTE.length];
 
 /** Seeds the chosen starter set and the settings row in one transaction. */
+/** A set-up settings row from locale defaults (what onboarding writes). */
+export function defaultSettings(prefs: LocaleDefaults, now: string): Row<"settings"> {
+  return {
+    id: "settings",
+    createdAt: now,
+    updatedAt: now,
+    appName: "Realistic Tracker",
+    currency: prefs.currency,
+    locale: prefs.locale,
+    weightUnit: prefs.weightUnit,
+    weekStart: prefs.weekStart,
+    clock: prefs.clock,
+    theme: "system",
+    backupReminderDays: 7,
+    lastBackupAt: null,
+    onboarded: true,
+    schemaVersion: 1,
+    firstUsedAt: now,
+    backupSnoozedUntil: null,
+  };
+}
+
+type StarterTable = "categories" | "habits" | "metrics" | "moneyCategories" | "weeklyTaskGroups";
+
 export async function seedStarterSet(
   a: StorageAdapter,
   key: StarterSetKey,
@@ -18,6 +42,7 @@ export async function seedStarterSet(
   const set = STARTER_SETS[key];
   const now = new Date().toISOString();
   const stamps = () => ({ id: uuid(), createdAt: now, updatedAt: now });
+  const norm = (label: string) => label.trim().toLowerCase();
 
   await a.transaction(
     ["settings", "categories", "habits", "metrics", "moneyCategories", "weeklyTaskGroups"],
@@ -25,27 +50,23 @@ export async function seedStarterSet(
       const existing = await tx.get("settings", "settings");
       if (existing?.onboarded) throw new Error("Setup has already been completed");
 
-      await tx.put("settings", {
-        id: "settings",
-        createdAt: now,
-        updatedAt: now,
-        appName: "Realistic Tracker",
-        currency: prefs.currency,
-        locale: prefs.locale,
-        weightUnit: prefs.weightUnit,
-        weekStart: prefs.weekStart,
-        clock: prefs.clock,
-        theme: "system",
-        backupReminderDays: 7,
-        lastBackupAt: null,
-        onboarded: true,
-        schemaVersion: 1,
-        firstUsedAt: now,
-        backupSnoozedUntil: null,
-      });
+      await tx.put("settings", defaultSettings(prefs, now));
+      // Labels already here (say, from a restore) are kept, not repeated; new ones go after them.
+      const fresh = async <T extends { label: string }>(table: StarterTable, items: T[]) => {
+        const rows = await tx.list(table);
+        const taken = new Set(rows.map((r) => norm(r.label)));
+        const after = rows.reduce((m, r) => Math.max(m, r.sortOrder + 1), 0);
+        const out: { item: T; order: number }[] = [];
+        for (const item of items) {
+          if (taken.has(norm(item.label))) continue;
+          taken.add(norm(item.label));
+          out.push({ item, order: after + out.length });
+        }
+        return out;
+      };
       await tx.putMany(
         "categories",
-        set.categories.map((c, i) => ({
+        (await fresh("categories", set.categories)).map(({ item: c, order: i }) => ({
           ...stamps(),
           label: c.label,
           color: color(i),
@@ -56,7 +77,7 @@ export async function seedStarterSet(
       );
       await tx.putMany(
         "habits",
-        set.habits.map((h, i) => ({
+        (await fresh("habits", set.habits)).map(({ item: h, order: i }) => ({
           ...stamps(),
           label: h.label,
           kind: h.kind,
@@ -68,7 +89,7 @@ export async function seedStarterSet(
       );
       await tx.putMany(
         "metrics",
-        set.metrics.map((m, i) => ({
+        (await fresh("metrics", set.metrics)).map(({ item: m, order: i }) => ({
           ...stamps(),
           label: m.label,
           unit: m.unit === WEIGHT_UNIT ? prefs.weightUnit : m.unit,
@@ -79,7 +100,7 @@ export async function seedStarterSet(
       );
       await tx.putMany(
         "moneyCategories",
-        set.moneyCategories.map((m, i) => ({
+        (await fresh("moneyCategories", set.moneyCategories)).map(({ item: m, order: i }) => ({
           ...stamps(),
           label: m.label,
           kind: m.kind,
@@ -91,7 +112,7 @@ export async function seedStarterSet(
       );
       await tx.putMany(
         "weeklyTaskGroups",
-        set.weeklyGroups.map((label, i) => ({
+        (await fresh("weeklyTaskGroups", set.weeklyGroups.map((label) => ({ label })))).map(({ item: { label }, order: i }) => ({
           ...stamps(),
           label,
           color: color(i),

@@ -7,7 +7,7 @@ import { addTransaction, deleteTransaction, reconcileAccount, type TxDraft } fro
 import { createImportRule } from "./setup";
 
 const TABLES: TableName[] = [
-  "transactions", "accounts", "accountLogs", "receivables", "receivablePayments", "importRules", "importMappings",
+  "transactions", "accounts", "accountLogs", "receivables", "receivablePayments", "importRules", "importMappings", "settings",
 ];
 
 /** The log id of the balance put back after a `keepBalance` import, so its undo can find it. */

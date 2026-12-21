@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import type { AccountLogAction } from "@/data/schema";
-import { isLiability, round2 } from "@/domain/money";
+import { isLiability, cleanMoney } from "@/domain/money";
 import { instantRange, type DateRange } from "./helpers";
 import { Panel, RangePicker } from "./shared";
 
@@ -39,7 +39,7 @@ export function AccountHistory({ range, onRange }: { range: DateRange; onRange: 
                 {rows.map((l) => {
                   const account = byId.get(l.accountId);
                   const when = new Date(l.at);
-                  const change = l.previousBalance === null ? null : round2(l.balance - l.previousBalance);
+                  const change = l.previousBalance === null ? null : cleanMoney(l.balance - l.previousBalance);
                   return (
                     <tr key={l.id} className="border-t">
                       <td className="whitespace-nowrap py-1">

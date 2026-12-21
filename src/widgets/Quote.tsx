@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toDateStr } from "@/lib/dates";
 import { quoteForDay } from "@/quotes";
+import { useToday } from "@/lib/useToday";
 
 export function Quote() {
+  const today = useToday();
   const [skip, setSkip] = useState(0);
-  const quote = quoteForDay(toDateStr(new Date()), skip);
+  const quote = quoteForDay(today, skip);
   return (
     <figure className="flex h-full flex-col justify-between gap-2">
       <blockquote className="text-sm italic">“{quote.text}”</blockquote>

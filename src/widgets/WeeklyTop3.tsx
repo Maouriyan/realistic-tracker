@@ -2,11 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useDerived, useSettings } from "@/data/hooks";
 import { listWeekTasks } from "@/data/repo/week";
-import { toDateStr, weekStartOf } from "@/lib/dates";
+import { weekStartOf } from "@/lib/dates";
+import { useToday } from "@/lib/useToday";
 
 export function WeeklyTop3() {
+  const today = useToday();
   const weekStartSetting = useSettings()?.weekStart ?? "mon";
-  const week = weekStartOf(toDateStr(new Date()), weekStartSetting);
+  const week = weekStartOf(today, weekStartSetting);
   const { data } = useDerived(["weeklyTasks", "weeklyTaskGroups"], ["weekly-top3", week], async (a) => {
     const [tasks, groups] = await Promise.all([listWeekTasks(a, week), a.list("weeklyTaskGroups")]);
     const group = groups.filter((g) => !g.archived).sort((x, y) => x.sortOrder - y.sortOrder)[0];
