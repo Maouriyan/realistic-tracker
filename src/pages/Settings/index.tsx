@@ -1,5 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Archived } from "./Archived";
+import { Data } from "./Data";
 import { ImportRules } from "./ImportRules";
 import { Preferences } from "./Preferences";
 import {
@@ -16,7 +17,7 @@ const SECTIONS = [
   { value: "accounts", label: "Accounts", body: <AccountsEditor /> },
   { value: "import-rules", label: "Import rules", body: <ImportRules /> },
   { value: "archived", label: "Archived", body: <Archived /> },
-  // The "Data" section (backup and restore) is added by Task 16.
+  { value: "data", label: "Data", body: <Data /> },
 ];
 
 export default function SettingsPage() {

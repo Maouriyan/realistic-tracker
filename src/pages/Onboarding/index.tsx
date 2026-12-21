@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { APP_NAME } from "@/components/layout/nav";
+import { RestoreDialog } from "@/components/backup/RestoreDialog";
 
 const FALLBACK_CURRENCIES = [
   "AED", "AUD", "BRL", "CAD", "CHF", "CNY", "EUR", "GBP", "INR", "JPY", "MXN", "NZD", "SGD", "USD", "ZAR",
@@ -56,6 +57,7 @@ export default function OnboardingPage() {
   );
   const [localeText, setLocaleText] = useState(prefs.locale);
   const [busy, setBusy] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const currencies = useMemo(() => currencyList(prefs.currency), [prefs.currency]);
   const localeOk = validLocale(localeText);
 
@@ -185,12 +187,18 @@ export default function OnboardingPage() {
       )}
 
       {step === 2 && (
-        <p className="leading-relaxed">
-          Your data stays in this browser on this device. Nothing is sent anywhere. Back it up now and then from
-          Settings → Data. If you use the downloaded file, keep it in the same folder — some browsers tie your data to
-          where the file lives.
-        </p>
+        <div className="space-y-4">
+          <p className="leading-relaxed">
+            Your data stays in this browser on this device. Nothing is sent anywhere. Back it up now and then from
+            Settings → Data. If you use the downloaded file, keep it in the same folder — some browsers tie your data to
+            where the file lives.
+          </p>
+          <Button variant="outline" onClick={() => setRestoreOpen(true)} disabled={busy}>
+            Restore from a backup instead
+          </Button>
+        </div>
       )}
+      <RestoreDialog open={restoreOpen} onOpenChange={setRestoreOpen} />
 
       <div className="mt-auto flex justify-between pt-4">
         <Button variant="ghost" onClick={() => setStep(step - 1)} disabled={step === 0 || busy}>

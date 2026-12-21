@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
+import { BackupBanner } from "@/components/layout/BackupBanner";
 import { APP_NAME, NAV_ITEMS } from "@/components/layout/nav";
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/data/hooks";
@@ -71,6 +72,7 @@ export function AppShell() {
           <span className="font-semibold">{appName}</span>
         </header>
         <main className="flex-1 p-4 md:p-6">
+          <BackupBanner />
           <Outlet />
         </main>
       </div>
