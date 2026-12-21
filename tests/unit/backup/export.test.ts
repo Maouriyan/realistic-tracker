@@ -12,7 +12,7 @@ const stamp = { createdAt: "2026-12-21T08:00:00.000Z", updatedAt: "2026-12-21T08
 
 /** Writes and re-reads the workbook, as a user's Excel (or the importer) would see it. */
 const roundTrip = (wb: XLSX.WorkBook) =>
-  XLSX.read(XLSX.write(wb, { type: "array", bookType: "xlsx", cellDates: true }), { type: "array", cellDates: true });
+  XLSX.read(XLSX.write(wb, { type: "array", bookType: "xlsx" }), { type: "array", cellDates: true });
 const rows = (wb: XLSX.WorkBook, sheet: string) =>
   XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheet], { defval: null, UTC: true });
 /** A date cell read back: its calendar day, asserting it is exactly UTC midnight (no time of day). */
@@ -305,7 +305,7 @@ describe("backup export", () => {
     const snapshot = await a.snapshot();
     try {
       process.env.TZ = "Asia/Kolkata";
-      const bytes = XLSX.write(exportWorkbook(snapshot), { type: "array", bookType: "xlsx", cellDates: true });
+      const bytes = XLSX.write(exportWorkbook(snapshot), { type: "array", bookType: "xlsx" });
       for (const tz of ["America/Los_Angeles", "America/Santiago", "Pacific/Auckland"]) {
         process.env.TZ = tz;
         const wb = XLSX.read(bytes, { type: "array", cellDates: true });

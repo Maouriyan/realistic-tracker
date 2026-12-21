@@ -9,7 +9,7 @@ The backup is an `.xlsx` workbook, `realistic-tracker-backup-YYYY-MM-DD.xlsx` (t
 - **`id` and `updatedAt` are optional.** Where a sheet has them they sit at the far right (`id` last, or `id, updatedAt`). Leave them blank (or delete the column) for rows you type by hand. When `id` is present the row is matched by it; otherwise by label or natural key. A row with no `updatedAt` always wins a merge. The file cannot grey these columns out (the spreadsheet library can't style cells), so leave them alone unless you know what you're doing.
 - **Dates** (`Date`, `Due date`, `Settled`, `Week start`) are real Excel date cells shown as `yyyy-mm-dd`. They are calendar days with no time of day and no time zone: the cell holds midnight of that day, written so it is the same day in every zone.
 - **Moments** (`updatedAt`, `Created`, Account history `When`, `_meta` `exportedAt`, and the timestamps in Preferences) are **ISO 8601 UTC text**, exactly as stored, such as `2026-12-21T08:00:00.123Z`. They are text on purpose: a date cell cannot carry a zone, and the merge rule compares `updatedAt` to the millisecond. If you type one by hand, use the same form (or leave it blank).
-- **`createdAt` is not exported**, except as `Created` on Setup rows. On import the parser sets `createdAt = updatedAt ?? exportedAt`.
+- **`createdAt` is not exported**, except as `Created` on Setup rows. On import the parser sets `createdAt` to the row's `updatedAt`, or to `exportedAt` when that is blank (Setup rows use `Created`, falling back to `exportedAt`).
 - **Amounts and counts** are numbers, never text. A currency symbol or thousands separator in a cell makes it text.
 - **Yes/no columns** (`Archived`, `Counts as sleep`, `Get back`, `Done`, ...) hold `Yes`, or are blank for no.
 - **Blank** means no value (`null`). An empty string and a missing value are the same thing.
@@ -38,7 +38,7 @@ One row per setup item, grouped by `Type`, each group in `Order`.
 | `Money category` | Label, Color, Kind (`expense` or `income`), Monthly budget (optional number), Archived, Order |
 | `Weekly group` | Label, Color, Archived, Order |
 
-`Color` is a CSS colour such as `#fecaca`. Columns a type doesn't use are blank. Labels are unique within a type, ignoring case and spaces. `Created` is the item's creation moment (ISO text); habit streaks count from it, so keep it. Blank means created at import time. `id` is optional.
+`Color` is a CSS colour such as `#fecaca`. Columns a type doesn't use are blank. Labels are unique within a type, ignoring case and spaces. `Created` is the item's creation moment (ISO text); habit streaks count from it, so keep it. Blank means the export moment (`exportedAt`). `id` is optional.
 
 ### Accounts — `Name, Kind, Balance, Archived, Order, id`
 `Kind` is `bank`, `cash`, `savings` or `credit_card`. `Balance` is the current balance as a number (what is owed, for a credit card). `id` is optional.
@@ -51,7 +51,7 @@ One row per setup item, grouped by `Type`, each group in `Order`.
 If a habit's label would repeat an earlier header (a habit called `Date`, say), that header gets ` (2)`, ` (3)`, ... appended so headers never repeat. Columns are matched by header text, in any order: run `habitHeaders` over the labels of the file's own Habit rows in Setup to get the expected headers (this covers the ` (2)` case). Any other header is an unknown habit label and creates a new habit.
 
 ### Daily — `Date, Mood, Balance, <one column per metric>`
-Mood, daily balance and metric values, one row per day with any of them. `Mood` is a whole number 1 to 5. `Balance` is the day's balance as a number. Each metric column is headed `{label} ({unit})`, such as `Weight (kg)`, or just `{label}` when the metric has no unit, in Setup `Order`. The same de-duplication rule as Habits applies (a metric called `Mood` becomes `Mood (2)`). Metric columns are matched by header text too: run `metricHeaders` over the file's Metric rows in Setup; any other header after `Balance` is an unknown metric and creates one (the unit is read from the trailing `(...)`).
+Mood, daily balance and metric values, one row per day with any of them. `Mood` is a whole number 1 to 5. `Balance` is the day's balance as a number. Each metric column is headed `{label} ({unit})`, such as `Weight (kg)`, or just `{label}` when the metric has no unit, in Setup `Order`. The same de-duplication rule as Habits applies (a metric called `Mood` becomes `Mood (2)`). Metric columns are matched by header text too: map each Metric row in Setup through `metricHeader(label, unit)`, then run `metricHeaders` over those headers; any other header after `Balance` is an unknown metric and creates one (the unit is read from the trailing `(...)`).
 
 ### Transactions — `Date, Type, Amount, Category, Account, To account, Get back, Note, Import hash, Import batch, id, updatedAt`
 `Type` is `expense`, `income` or `transfer`. `Amount` is a positive number. `Category` is a money category label, blank when uncategorised (and for transfers). `Account` is the account name (the source, for a transfer). `To account` is only for transfers. `Get back` is `Yes` for an expense that is owed back to you (see Owed to me). `Import hash` and `Import batch` are set on rows that came from a bank-statement import (they stop the same line being imported twice); blank otherwise. `id`, `updatedAt` optional.

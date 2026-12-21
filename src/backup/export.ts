@@ -293,7 +293,8 @@ export async function exportBackupFile(a: StorageAdapter): Promise<{ blob: Blob;
     ...snapshot,
     settings: snapshot.settings.map((s) => ({ ...s, lastBackupAt: now.toISOString() })),
   };
-  const bytes = XLSX.write(exportWorkbook(stamped, now), { type: "array", bookType: "xlsx", cellDates: true }) as ArrayBuffer;
+  // No cellDates: SheetJS then writes whole-number serials with a date format, which every spreadsheet app reads.
+  const bytes = XLSX.write(exportWorkbook(stamped, now), { type: "array", bookType: "xlsx" }) as ArrayBuffer;
   const blob = new Blob([bytes], { type: XLSX_MIME });
   if (snapshot.settings.length) await updateSettings(a, { lastBackupAt: now.toISOString() });
   return { blob, filename: backupFilename(now) };
