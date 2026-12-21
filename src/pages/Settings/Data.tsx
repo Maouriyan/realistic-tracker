@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RestoreDialog } from "@/components/backup/RestoreDialog";
+import { CalendarImportDialog } from "@/components/imports/CalendarImportDialog";
 import { backUpNow } from "@/components/backup/backUpNow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,7 @@ export function Data() {
   const fmt = useFormatters();
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const lastText = settings?.lastBackupAt ? fmt.dateTime(new Date(settings.lastBackupAt)) : null;
@@ -86,9 +88,9 @@ export function Data() {
 
       <section aria-label="Imports" className="space-y-2">
         <h3 className="font-medium">Import</h3>
-        <p className="text-sm text-muted-foreground">Coming in this version.</p>
+        <p className="text-sm text-muted-foreground">Bring in a calendar file as time on your hourly grid. Bank CSV import is coming in this version.</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled>Import calendar</Button>
+          <Button variant="outline" onClick={() => setCalendarOpen(true)}>Import calendar</Button>
           <Button variant="outline" disabled>Import bank CSV</Button>
         </div>
       </section>
@@ -99,6 +101,7 @@ export function Data() {
         <Button variant="destructive" onClick={() => setResetOpen(true)}>Reset everything…</Button>
       </section>
 
+      <CalendarImportDialog open={calendarOpen} onOpenChange={setCalendarOpen} />
       <RestoreDialog open={restoreOpen} onOpenChange={setRestoreOpen} />
       <ResetDialog open={resetOpen} onOpenChange={setResetOpen} onReset={() => void reset()} />
     </div>

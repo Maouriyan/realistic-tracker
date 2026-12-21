@@ -24,10 +24,10 @@ async function openData() {
 const bytesOf = (wb: XLSX.WorkBook) => XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
 
 describe("Settings → Data", () => {
-  it("shows the origin note and disabled import placeholders", async () => {
+  it("shows the origin note, a working calendar import and a disabled bank placeholder", async () => {
     await openData();
     expect(screen.getByText("The online app and the downloaded file keep separate data. Use a backup to move between them.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import calendar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import calendar" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Import bank CSV" })).toBeDisabled();
   });
 

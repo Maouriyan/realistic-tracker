@@ -386,3 +386,29 @@ export async function deleteImportRule(a: StorageAdapter, id: string): Promise<R
     return old;
   });
 }
+
+/**
+ * Applies a calendar import in one transaction: the planned time slots plus any rules the user
+ * chose to keep. A keyword that already has a calendar rule (any case) is not added twice.
+ */
+export async function applyCalendarImport(
+  a: StorageAdapter,
+  slots: Row<"timeSlots">[],
+  newRules: { match: string; targetId: string }[],
+): Promise<{ slots: number; rules: number }> {
+  return a.transaction(["timeSlots", "importRules"], async (tx) => {
+    await tx.putMany("timeSlots", slots);
+    const known = new Set(
+      (await tx.list("importRules", { eq: { source: "calendar" } })).map((r) => r.match.trim().toLowerCase()),
+    );
+    let rules = 0;
+    for (const r of newRules) {
+      const key = r.match.trim().toLowerCase();
+      if (known.has(key)) continue;
+      known.add(key);
+      await createImportRule(tx, { source: "calendar", match: r.match, targetId: r.targetId });
+      rules++;
+    }
+    return { slots: slots.length, rules };
+  });
+}
