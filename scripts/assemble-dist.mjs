@@ -30,9 +30,13 @@ const block = (path, csp, extra = []) =>
 
 // One CSP per path: Cloudflare merges every matching rule, and two CSP headers would intersect.
 const headers = [
+  // Cloudflare Pages "pretty URLs" redirect /index.html -> /, /app/index.html -> /app/ and
+  // /realistic-tracker.html -> /realistic-tracker, so both the served and the literal paths get rules.
   block("/", landing),
   block("/index.html", landing),
   block("/app/*", app),
+  block("/app/", app, ["Cache-Control: no-cache"]),
+  block("/realistic-tracker", single),
   block("/realistic-tracker.html", single),
   // The service worker must always be revalidated so autoUpdate sees new releases.
   ["/app/sw.js", "  Cache-Control: no-cache"].join("\n"),

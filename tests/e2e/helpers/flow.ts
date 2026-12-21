@@ -42,9 +42,22 @@ export async function viewReports(page: Page) {
   await expect(page.getByRole("heading", { name: "Reports", level: 1 })).toBeVisible();
 }
 
-/** Collects Content-Security-Policy violations and uncaught errors so a test can assert there were none. */
-export function watchViolations(page: Page) {
+/**
+ * Collects Content-Security-Policy violations and uncaught errors so a test can assert there were none.
+ * Three signals: the browser's securitypolicyviolation event (the only one that sees blocked connects,
+ * which emit no request), console "Refused to…" text, and uncaught page errors.
+ * Call before the first page.goto.
+ */
+export async function watchViolations(page: Page) {
   const found: string[] = [];
+  await page.exposeFunction("__reportCspViolation", (m: string) => found.push(`securitypolicyviolation: ${m}`));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      (window as unknown as { __reportCspViolation(m: string): void }).__reportCspViolation(
+        `${e.violatedDirective} blocked ${e.blockedURI || "inline"}`,
+      );
+    });
+  });
   page.on("console", (m) => {
     if (/Content[- ]Security[- ]Policy|Refused to/i.test(m.text())) found.push(m.text());
   });

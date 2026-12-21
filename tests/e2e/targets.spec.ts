@@ -28,7 +28,7 @@ test("single file inlines every lazy chunk: no external script, link or chunk im
 });
 
 test("single file: backup export, restore dialog, calendar import and bank import work from file://", async ({ page }) => {
-  const violations = watchViolations(page);
+  const violations = await watchViolations(page);
   await onboard(page, singleUrl);
   const backupPath = await exportBackup(page);
 
@@ -74,7 +74,7 @@ test("single file: backup export, restore dialog, calendar import and bank impor
 });
 
 test("hosted build served by vite preview at /app/ works offline after first load", async ({ page, context }) => {
-  const violations = watchViolations(page);
+  const violations = await watchViolations(page);
   await onboard(page, "http://localhost:4179/app/");
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -120,6 +120,14 @@ test("dist/_headers and the CSP meta tags agree and carry the security headers",
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:",
   );
   for (const csp of [app, single, landing]) expect(headers).toContain(`Content-Security-Policy: ${csp}`);
+  // Cloudflare "pretty URLs" redirect /x.html -> /x, /index.html -> / and /app/index.html -> /app/,
+  // so the rules for the served paths must exist as well as the literal ones.
+  const rules = headers.split("\n\n").map((b) => b.split("\n")[0]);
+  for (const r of ["/", "/index.html", "/app/", "/app/*", "/realistic-tracker", "/realistic-tracker.html"]) expect(rules).toContain(r);
+  const cspOf = (rule: string) => headers.split("\n\n").find((b) => b.startsWith(`${rule}\n`))?.match(/Content-Security-Policy: (.*)/)?.[1];
+  expect(cspOf("/realistic-tracker")).toBe(cspOf("/realistic-tracker.html"));
+  expect(cspOf("/")).toBe(cspOf("/index.html"));
+  expect(cspOf("/app/")).toBe(cspOf("/app/*"));
   for (const h of ["X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer", "Permissions-Policy:", "X-Frame-Options: DENY", "frame-ancestors 'none'"]) {
     expect(headers).toContain(h);
   }
@@ -131,7 +139,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.goto(`file://${path.join(dist, "index.html")}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "/app/");
-    await expect(page.getByRole("link", { name: "Download the file" })).toHaveAttribute("download", "");
+    await expect(page.getByRole("link", { name: "Download the file" })).toHaveAttribute("download", "realistic-tracker.html");
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });
