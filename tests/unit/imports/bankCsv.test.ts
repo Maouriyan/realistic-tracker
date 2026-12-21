@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Row } from "@/data/schema";
 import {
-  descriptionKey, fitMapping, guessMapping, parseAmount, parseBankCsv, parseStoredMapping, pickKey, planBankImport, readCsvHeaders,
+  descriptionKey, fitMapping, guessDecimalSeparator, guessMapping, sampleColumns, parseAmount, parseBankCsv, parseStoredMapping, pickKey, planBankImport, readCsvHeaders,
   type BankMapping,
 } from "@/imports/bankCsv";
 
@@ -33,9 +33,9 @@ const rule = (id: string, match: string, targetId: string): Row<"importRules"> =
 const cat = (id: string, kind: "expense" | "income", archived = false): Row<"moneyCategories"> => ({
   id, label: id, kind, color: "#fff", monthlyBudget: null, sortOrder: 0, archived, createdAt: STAMP, updatedAt: STAMP,
 });
-const existingTx = (importHash: string | null): Row<"transactions"> => ({
-  id: `t-${importHash}`, date: "2026-12-01", amount: 1, type: "expense", reimbursable: false, moneyCategoryId: null,
-  accountId: "a", toAccountId: null, note: "", importBatchId: "old", importHash, createdAt: STAMP, updatedAt: STAMP,
+const existingTx = (importHash: string | null, accountId = "acct", type: "expense" | "income" = "expense"): Row<"transactions"> => ({
+  id: `t-${importHash}-${accountId}-${type}`, date: "2026-12-01", amount: 1, type, reimbursable: false, moneyCategoryId: null,
+  accountId, toAccountId: null, note: "", importBatchId: "old", importHash, createdAt: STAMP, updatedAt: STAMP,
 });
 
 describe("parseAmount", () => {
@@ -53,12 +53,38 @@ describe("parseAmount", () => {
     ["$1,000", ".", 1000],
     ["€ 2.350,00", ",", 2350],
     ["0.00", ".", 0],
+    ["1,20,000.50", ".", 120000.5],
+    ["12,34,567", ".", 1234567],
+    ["1.234", ",", 1234],
+    ["45.67", ".", 45.67],
+    ["45,67", ",", 45.67],
+    [".50", ".", 0.5],
   ] as const)("%s (%s) -> %s", (raw, sep, expected) => {
     expect(parseAmount(raw, sep)).toBe(expected);
   });
 
   it.each([["abc"], [""], ["   "], ["12abc34"], ["1.2.3"], ["--5"]])("%j is not an amount", (raw) => {
     expect(parseAmount(raw, ".")).toBeNull();
+  });
+
+  it.each([
+    ["45,67", "."],
+    ["2.350,00", "."],
+    ["-1.234,56", "."],
+    ["45.67", ","],
+    ["1,234.50", ","],
+    ["1,2345", "."],
+    ["1234,567.00", "."],
+    ["1,,234", "."],
+    ["1.234.5", ","],
+  ] as const)("%s with %j doesn't match the file's decimal mark, so it is rejected", (raw, sep) => {
+    expect(parseAmount(raw, sep)).toBeNull();
+  });
+
+  it("a German file read with the wrong decimal mark reports every row instead of importing 100x amounts", () => {
+    const { drafts, errors } = parseBankCsv(fixture("decimal-comma.csv"), { ...european, decimalSeparator: "." });
+    expect(drafts).toEqual([]);
+    expect(errors.map((e) => e.row)).toEqual([2, 3, 4]);
   });
 
   it("never returns negative zero", () => {
@@ -173,10 +199,26 @@ describe("parseBankCsv", () => {
   it("a longer statement that repeats an earlier purchase adds only the new one", () => {
     const one = "Date,Description,Amount\n2026-12-01,COFFEE BAR,-3.50\n";
     const two = "Date,Description,Amount\n2026-12-01,COFFEE BAR,-3.50\n2026-12-01,COFFEE BAR,-3.50\n";
-    const saved = planBankImport(parseBankCsv(one, signed).drafts, [], [], "a").toAdd.map((t) => existingTx(t.importHash));
+    const saved = planBankImport(parseBankCsv(one, signed).drafts, [], [], "a").toAdd.map((t) => existingTx(t.importHash, "a"));
     const plan = planBankImport(parseBankCsv(two, signed).drafts, saved, [], "a");
     expect(plan.toAdd).toHaveLength(1);
     expect(plan.duplicates).toBe(1);
+  });
+
+  it("a refund after a purchase is not a duplicate of it", () => {
+    const buy = parseBankCsv("Date,Description,Amount\n2026-12-01,Amazon,-19.99\n", signed).drafts[0];
+    const refund = parseBankCsv("Date,Description,Amount\n2026-12-01,Amazon,19.99\n", signed).drafts[0];
+    expect(refund.importHash).toBe(buy.importHash); // the stored hash formula is unchanged
+    const plan = planBankImport([refund], [existingTx(buy.importHash, "acct", "expense")], [], "acct");
+    expect(plan.toAdd).toHaveLength(1);
+    expect(plan.duplicates).toBe(0);
+  });
+
+  it("the same fee on two accounts imports into both", () => {
+    const fee = parseBankCsv("Date,Description,Amount\n2026-12-01,Monthly fee,-5.00\n", signed).drafts;
+    const onFirst = planBankImport(fee, [], [], "acct-1").toAdd.map((t) => existingTx(t.importHash, "acct-1"));
+    expect(planBankImport(fee, onFirst, [], "acct-2").toAdd).toHaveLength(1);
+    expect(planBankImport(fee, onFirst, [], "acct-1").duplicates).toBe(1);
   });
 
   it("hashes ignore case, edge spaces and repeated spaces, and are stable across files", () => {
@@ -246,6 +288,26 @@ describe("stored mappings", () => {
       debitColumn: "Withdrawal Amt.", creditColumn: "Deposit Amt.",
     });
     expect(guessMapping(["Date", "Description", "Amount"])).toMatchObject({ amountMode: "signed", amountColumn: "Amount" });
+  });
+
+  it("guesses the decimal mark from the amount cells", () => {
+    const de = fixture("decimal-comma.csv");
+    const headers = readCsvHeaders(de, 0);
+    const g = guessMapping(headers, sampleColumns(de, 0));
+    expect(g).toMatchObject({ amountColumn: "Betrag", decimalSeparator: "," });
+    expect(guessDecimalSeparator(["1,234.50", "12.00"])).toBe(".");
+    expect(guessDecimalSeparator(["45,67", "2.350,00"])).toBe(",");
+    expect(guessDecimalSeparator(["1.234", "5"])).toBe(".");
+    const dc = fixture("debit-credit.csv");
+    expect(guessMapping(readCsvHeaders(dc, 0), sampleColumns(dc, 0)).decimalSeparator).toBe(".");
+  });
+
+  it("re-guesses the decimal mark with the columns, but keeps it when the mapping fits", () => {
+    const de = fixture("decimal-comma.csv");
+    const headers = readCsvHeaders(de, 0);
+    const cols = sampleColumns(de, 0);
+    expect(fitMapping({ ...signed }, headers, cols).decimalSeparator).toBe(",");
+    expect(fitMapping({ ...european, decimalSeparator: "." }, headers, cols).decimalSeparator).toBe(".");
   });
 
   it("keeps a mapping that fits the headers and re-guesses one that doesn't, keeping the other choices", () => {

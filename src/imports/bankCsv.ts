@@ -5,6 +5,7 @@ import type { Row } from "@/data/schema";
 import { round2 } from "@/domain/money";
 import { isValidDateStr } from "@/lib/dates";
 import { fnv1a } from "@/lib/hash";
+import { rowKey } from "./rowKey";
 import { matchRule } from "./rules";
 
 export const DATE_FORMATS = ["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY", "DD-MM-YYYY", "DD MMM YYYY", "DD.MM.YYYY"] as const;
@@ -98,8 +99,21 @@ export function parseAmount(raw: string, decimalSeparator: "." | ","): number | 
   s = s.replace(/[\s'’]/g, "");
   if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return null;
   const thousands = decimalSeparator === "." ? "," : ".";
-  const normalised = s.split(thousands).join("").replace(decimalSeparator, ".");
-  if (!/^\d*\.?\d*$/.test(normalised) || normalised === ".") return null;
+  const parts = s.split(decimalSeparator);
+  if (parts.length > 2) return null;
+  const [whole, fraction = ""] = parts;
+  if (!/^\d*$/.test(fraction)) return null; // a thousands mark after the decimal mark
+  if (whole === "" && fraction === "") return null;
+  const groups = whole.split(thousands);
+  if (groups.length > 1) {
+    // 1,234 · 12,345 · 1,23,456 (lakh): a short first group, then 2 or 3 digits, and exactly 3 at the end.
+    const [first, ...rest] = groups;
+    const last = rest[rest.length - 1];
+    const ok =
+      /^\d{1,3}$/.test(first) && /^\d{3}$/.test(last) && rest.slice(0, -1).every((g) => /^\d{2,3}$/.test(g));
+    if (!ok) return null;
+  } else if (!/^\d*$/.test(whole)) return null;
+  const normalised = `${groups.join("") || "0"}.${fraction || "0"}`;
   const n = Number(normalised);
   return negative ? 0 - n || 0 : n;
 }
@@ -223,8 +237,33 @@ export function parseBankCsv(text: string, mapping: BankMapping): { drafts: Bank
   return { drafts, errors };
 }
 
-/** Best guess at which columns hold what, from common header names. The user confirms it. */
-export function guessMapping(headers: string[]): BankMapping {
+/** Each column's first cells (up to 200 rows), keyed by header name, for guessing from the data itself. */
+export function sampleColumns(text: string, skipRows: number): Record<string, string[]> {
+  const [headers = [], ...rows] = readTable(text, skipRows);
+  const out: Record<string, string[]> = {};
+  headers.forEach((h, i) => {
+    if (h !== "" && !(h in out)) out[h] = rows.slice(0, 200).map((r) => r[i] ?? "").filter((c) => c !== "");
+  });
+  return out;
+}
+
+/**
+ * Which mark is the decimal one, from cells such as "45,67" or "2.350,00". Only cells that settle it
+ * vote (a lone "1.234" could be either); a tie or no evidence means ".".
+ */
+export function guessDecimalSeparator(cells: string[]): "." | "," {
+  let point = 0;
+  let comma = 0;
+  for (const raw of cells) {
+    const c = raw.replace(/[^\d.,]/g, "");
+    if (/,\d{1,2}$/.test(c) || /\.\d{3}(\.\d{3})*,\d*$/.test(c)) comma++;
+    else if (/\.\d{1,2}$/.test(c) || /,\d{3}(,\d{2,3})*\.\d*$/.test(c)) point++;
+  }
+  return comma > point ? "," : ".";
+}
+
+/** Best guess at which columns hold what, from common header names and the cells under them. The user confirms it. */
+export function guessMapping(headers: string[], columns: Record<string, string[]> = {}): BankMapping {
   const find = (...tests: RegExp[]) => {
     for (const t of tests) {
       const hit = headers.find((h) => t.test(h));
@@ -235,12 +274,15 @@ export function guessMapping(headers: string[]): BankMapping {
   const debit = find(/debit|withdraw|paid out|money out|ausgang/i);
   const credit = find(/credit|deposit|paid in|money in|eingang/i);
   const both = debit !== "" && credit !== "";
+  const amountColumn = both ? "" : find(/amount|betrag|amt|value/i);
+  const amountCells = (both ? [debit, credit] : [amountColumn]).flatMap((h) => columns[h] ?? []);
   return {
     ...DEFAULT_MAPPING,
+    decimalSeparator: guessDecimalSeparator(amountCells),
     dateColumn: find(/^(?!.*value).*(date|datum)/i, /date|datum|buchungstag|^dt$/i),
     descriptionColumn: find(/desc|narrat|particular|detail|memo|payee|zweck|text|reference/i),
     amountMode: both ? "debitCredit" : "signed",
-    amountColumn: both ? "" : find(/amount|betrag|amt|value/i),
+    amountColumn,
     debitColumn: both ? debit : "",
     creditColumn: both ? credit : "",
   };
@@ -250,15 +292,15 @@ export function guessMapping(headers: string[]): BankMapping {
  * `mapping` with its columns replaced by a guess when they aren't in `headers` (a different file,
  * or a different number of preamble rows). Everything else the user chose is kept.
  */
-export function fitMapping(mapping: BankMapping, headers: string[]): BankMapping {
+export function fitMapping(mapping: BankMapping, headers: string[], columns: Record<string, string[]> = {}): BankMapping {
   const has = (name: string | undefined) => !!name && headers.includes(name);
   const fits =
     has(mapping.dateColumn) && has(mapping.descriptionColumn) &&
     (mapping.amountMode === "signed" ? has(mapping.amountColumn) : has(mapping.debitColumn) && has(mapping.creditColumn));
   if (fits) return mapping;
-  const g = guessMapping(headers);
+  const g = guessMapping(headers, columns);
   return {
-    ...mapping, dateColumn: g.dateColumn, descriptionColumn: g.descriptionColumn, amountMode: g.amountMode,
+    ...mapping, decimalSeparator: g.decimalSeparator, dateColumn: g.dateColumn, descriptionColumn: g.descriptionColumn, amountMode: g.amountMode,
     amountColumn: g.amountColumn, debitColumn: g.debitColumn, creditColumn: g.creditColumn,
   };
 }
@@ -270,7 +312,7 @@ export type PlanOptions = {
   categories?: Row<"moneyCategories">[];
 };
 
-/** What an import would add: rows already imported (same hash) are skipped and counted. */
+/** What an import would add: rows already imported into this account (same type and hash) are skipped and counted. */
 export function planBankImport(
   rows: BankRow[],
   existing: Row<"transactions">[],
@@ -278,7 +320,7 @@ export function planBankImport(
   accountId: string,
   options: PlanOptions = {},
 ): { toAdd: TxDraft[]; duplicates: number } {
-  const known = new Set(existing.flatMap((t) => (t.importHash ? [t.importHash] : [])));
+  const known = new Set(existing.filter((t) => t.accountId === accountId && t.importHash).map(rowKey));
   const usable = (id: string, type: BankRow["type"]) =>
     !options.categories || options.categories.some((c) => c.id === id && !c.archived && c.kind === type);
   const rulesFor = {
@@ -289,7 +331,7 @@ export function planBankImport(
   const toAdd: TxDraft[] = [];
   let duplicates = 0;
   for (const r of rows) {
-    if (known.has(r.importHash)) {
+    if (known.has(rowKey(r))) {
       duplicates++;
       continue;
     }

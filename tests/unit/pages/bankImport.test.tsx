@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -26,8 +26,10 @@ async function openDialog(opts: { account?: boolean } = {}) {
   return { adapter, user, dialog, account };
 }
 
-async function chooseFile(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, name: string, account: string, bank = "Test Bank") {
-  await user.upload(within(dialog).getByLabelText("Statement file"), csv(name));
+async function chooseFile(
+  user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, name: string | File, account: string, bank = "Test Bank",
+) {
+  await user.upload(within(dialog).getByLabelText("Statement file"), typeof name === "string" ? csv(name) : name);
   await user.type(within(dialog).getByLabelText("Bank name"), bank);
   await user.selectOptions(within(dialog).getByLabelText("Account"), account);
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Next" })).toBeEnabled());
@@ -88,6 +90,7 @@ describe("Bank import dialog", () => {
     await user.click(await within(again).findByRole("button", { name: "Preview" }));
     expect(within(again).getByText(/Everything in this file was already imported/)).toBeInTheDocument();
     expect(within(again).getByRole("button", { name: "Import" })).toBeDisabled();
+    expect(within(again).getAllByText("Already imported, skipped")).toHaveLength(5);
     expect(await adapter.list("transactions")).toHaveLength(5);
   });
 
@@ -121,5 +124,94 @@ describe("Bank import dialog", () => {
   it("tells the user to add an account when there is none", async () => {
     const { dialog } = await openDialog({ account: false });
     expect(within(dialog).getByText(/Add an account on the Money page first/)).toBeInTheDocument();
+  });
+
+  it("shows every row with its date, money in or out, and the category it will get", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    const eating = (await adapter.list("moneyCategories")).find((c) => c.label === "Eating out")!;
+    await createImportRule(adapter, { source: "bank", match: "coffee", targetId: eating.id });
+    await chooseFile(user, dialog, "signed.csv", account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    const rows = within(dialog).getAllByRole("row").slice(1, 6);
+    expect(rows).toHaveLength(5);
+    expect(within(rows[0]).getByText("COFFEE BAR")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("$3.50")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Eating out")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("$1,200.00")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Uncategorised")).toBeInTheDocument();
+
+    // A pick shows up in the row it applies to.
+    await user.selectOptions(within(dialog).getByLabelText(/Category for Corner\s+Shop \(expense\)/), (await adapter.list("moneyCategories")).find((c) => c.label === "Groceries")!.id);
+    expect(within(within(dialog).getAllByRole("row")[4]).getByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("shows the first 50 rows and the rest on request", async () => {
+    const { user, dialog, account } = await openDialog();
+    const lines = Array.from({ length: 60 }, (_, i) => `2026-11-${String((i % 28) + 1).padStart(2, "0")},Shop ${i},-${i + 1}.00`);
+    await chooseFile(user, dialog, new File([`Date,Description,Amount\n${lines.join("\n")}\n`], "big.csv", { type: "text/csv" }), account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    const count = () => within(within(dialog).getByRole("table", { name: "Rows in the file and what happens to each" })).getAllByRole("row").length - 1;
+    expect(count()).toBe(50);
+    await user.click(within(dialog).getByRole("button", { name: "Show all 60 rows" }));
+    expect(count()).toBe(60);
+  });
+
+  it("saves a ticked rule with the suggested text without editing it", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    await chooseFile(user, dialog, "signed.csv", account!.id);
+    await user.click(await within(dialog).findByRole("button", { name: "Preview" }));
+    const groceries = (await adapter.list("moneyCategories")).find((c) => c.label === "Groceries")!;
+    await user.selectOptions(within(dialog).getByLabelText(/Category for Corner\s+Shop \(expense\)/), groceries.id);
+    await user.click(within(dialog).getByRole("checkbox", { name: /Save “Corner\s+Shop” as a rule/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await adapter.list("importRules")).toMatchObject([{ source: "bank", match: "Corner   Shop", targetId: groceries.id }]);
+  });
+
+  it("reads a German file with a decimal comma without being told", async () => {
+    const { adapter, user, dialog, account } = await openDialog();
+    await chooseFile(user, dialog, "decimal-comma.csv", account!.id, "Sparkasse");
+    expect(within(dialog).getByLabelText("Decimal mark in amounts")).toHaveValue(",");
+    await user.selectOptions(within(dialog).getByLabelText("Date format"), "DD.MM.YYYY");
+    expect(await within(dialog).findByText("Reads 3 rows with these choices.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect((await adapter.list("transactions")).map((t) => t.amount).sort((x, y) => x - y)).toEqual([45.67, 1234.56, 2350]);
+  });
+
+  it("flags every row when the decimal mark is wrong instead of importing wrong amounts", async () => {
+    const { user, dialog, account } = await openDialog();
+    await chooseFile(user, dialog, "decimal-comma.csv", account!.id, "Sparkasse");
+    await user.selectOptions(within(dialog).getByLabelText("Date format"), "DD.MM.YYYY");
+    await user.selectOptions(within(dialog).getByLabelText("Decimal mark in amounts"), ".");
+    expect(await within(dialog).findByText(/0 rows read fine\. Row 2: Couldn't read the amount/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Preview" })).toBeDisabled();
+  });
+
+  it("waits for saved transactions to load before it lets you preview or import", async () => {
+    const adapter = createMemoryAdapter();
+    await adapter.open();
+    await seedStarterSet(adapter, "student", guessDefaults("en-US"));
+    const account = await createAccount(adapter, { name: "Main bank", kind: "bank", balance: 500 });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const list = adapter.list.bind(adapter) as typeof adapter.list;
+    adapter.list = (async (table: Parameters<typeof list>[0], filter?: Parameters<typeof list>[1]) => {
+      if (table === "transactions") await gate;
+      return list(table, filter as never);
+    }) as typeof adapter.list;
+    const user = userEvent.setup();
+    render(<App adapter={adapter} history={createMemoryHistory({ initialEntries: ["/settings"] })} />);
+    await user.click(await screen.findByRole("tab", { name: "Data" }));
+    await user.click(screen.getByRole("button", { name: "Import bank CSV" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Statement file"), csv("signed.csv"));
+    await user.type(within(dialog).getByLabelText("Bank name"), "Test Bank");
+    await user.selectOptions(within(dialog).getByLabelText("Account"), account.id);
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); }); // the file has been read by now
+    expect(within(dialog).getByRole("button", { name: "Next" })).toBeDisabled();
+    await act(async () => release());
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Next" })).toBeEnabled());
   });
 });

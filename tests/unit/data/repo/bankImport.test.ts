@@ -64,4 +64,35 @@ describe.each(ADAPTERS)("%s adapter", (_name, make) => {
     expect(await a.list("importMappings")).toEqual([]);
     expect((await a.get("accounts", bank))!.balance).toBe(1000);
   });
+
+  it("applying the same drafts twice adds them once and reports what really happened", async () => {
+    const drafts = [draft({ importHash: "h1", amount: 30 }), draft({ importHash: "h2", amount: 20 })];
+    const first = await applyBankImport(a, { drafts, newRules: [], bankName: "B", mapping });
+    const again = await applyBankImport(a, { drafts, newRules: [], bankName: "B", mapping });
+    expect([first.added, first.skipped, again.added, again.skipped]).toEqual([2, 0, 0, 2]);
+    expect(await a.list("transactions")).toHaveLength(2);
+    expect((await a.get("accounts", bank))!.balance).toBe(950);
+  });
+
+  it("two concurrent applies of the same drafts add them once", async () => {
+    const drafts = [draft({ importHash: "h1", amount: 30 })];
+    const results = await Promise.allSettled([
+      applyBankImport(a, { drafts, newRules: [], bankName: "B", mapping }),
+      applyBankImport(a, { drafts, newRules: [], bankName: "B", mapping }),
+    ]);
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    expect(await a.list("transactions")).toHaveLength(1);
+    expect((await a.get("accounts", bank))!.balance).toBe(970);
+  });
+
+  it("the same row on two accounts, or a refund after a purchase, is not a duplicate", async () => {
+    const other = (await createAccount(a, { name: "Other", kind: "bank", balance: 0 })).id;
+    await applyBankImport(a, { drafts: [draft({ importHash: "h1" })], newRules: [], bankName: "B", mapping });
+    const second = await applyBankImport(a, {
+      drafts: [draft({ importHash: "h1", accountId: other }), draft({ importHash: "h1", type: "income" })],
+      newRules: [], bankName: "B", mapping,
+    });
+    expect([second.added, second.skipped]).toEqual([2, 0]);
+    expect(await a.list("transactions")).toHaveLength(3);
+  });
 });

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { NativeSelect } from "@/components/common/NativeSelect";
@@ -12,6 +13,7 @@ import { useAdapter, useFormatters, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import { applyBankImport } from "@/data/repo/bankImport";
 import type { BankMapping, BankRow } from "@/imports/bankCsv";
+import { rowKey } from "@/imports/rowKey";
 
 type Lib = typeof import("@/imports/bankCsv");
 type Step = "pick" | "mapping" | "preview";
@@ -25,6 +27,8 @@ const DATE_FORMAT_HINTS: Record<BankMapping["dateFormat"], string> = {
   "DD.MM.YYYY": "31.12.2026",
 };
 
+const PREVIEW_ROWS = 50;
+
 const same = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
 
 /** Pick a statement CSV, tell the app which column is which, review the rows, then import them. */
@@ -33,9 +37,12 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const fmt = useFormatters();
   const accounts = useRows("accounts").data;
   const moneyCategories = useRows("moneyCategories").data;
-  const rules = useRows("importRules").data;
-  const mappings = useRows("importMappings").data;
-  const transactions = useRows("transactions").data;
+  const rulesQuery = useRows("importRules");
+  const mappingsQuery = useRows("importMappings");
+  const transactionsQuery = useRows("transactions");
+  const [rules, mappings, transactions] = [rulesQuery.data, mappingsQuery.data, transactionsQuery.data];
+  // Until these have loaded, "already imported" and "saved mapping" can't be told, so nothing proceeds.
+  const loading = rulesQuery.isLoading || mappingsQuery.isLoading || transactionsQuery.isLoading;
 
   const [step, setStep] = useState<Step>("pick");
   const [file, setFile] = useState<File | null>(null);
@@ -49,6 +56,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [saveRule, setSaveRule] = useState<Record<string, boolean>>({});
   const [ruleText, setRuleText] = useState<Record<string, string>>({});
   const [applying, setApplying] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -66,6 +74,7 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     setSaveRule({});
     setRuleText({});
     setApplying(false);
+    setShowAll(false);
   }, [open]);
 
   // Read the file and load the CSV code only now, so it isn't part of the app's first load.
@@ -134,8 +143,10 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     if (!read) return;
     const saved = mappings.find((m) => same(m.bankName, bankName));
     const start = saved ? read.lib.parseStoredMapping(saved.mapping) : null;
-    const hdrs = read.lib.readCsvHeaders(read.text, start?.skipRows ?? 0);
-    setMapping(start ? read.lib.fitMapping(start, hdrs) : read.lib.guessMapping(hdrs));
+    const skip = start?.skipRows ?? 0;
+    const hdrs = read.lib.readCsvHeaders(read.text, skip);
+    const columns = read.lib.sampleColumns(read.text, skip);
+    setMapping(start ? read.lib.fitMapping(start, hdrs, columns) : read.lib.guessMapping(hdrs, columns));
     setStep("mapping");
   };
 
@@ -143,33 +154,42 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     if (!read || !mapping) return;
     const next = { ...mapping, ...change };
     // A different number of preamble rows means different headers, so columns are re-guessed if they no longer fit.
-    setMapping(change.skipRows !== undefined ? read.lib.fitMapping(next, read.lib.readCsvHeaders(read.text, next.skipRows)) : next);
+    setMapping(
+      change.skipRows !== undefined
+        ? read.lib.fitMapping(next, read.lib.readCsvHeaders(read.text, next.skipRows), read.lib.sampleColumns(read.text, next.skipRows))
+        : next,
+    );
   };
 
   const expenseTotal = (plan?.toAdd ?? []).filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
   const incomeTotal = (plan?.toAdd ?? []).filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
   const categorised = (plan?.toAdd ?? []).filter((t) => t.moneyCategoryId).length;
+  const willAdd = useMemo(() => new Map((plan?.toAdd ?? []).map((t) => [rowKey(t), t])), [plan]);
+  const labelOfCategory = (id: string) => moneyCategories.find((c) => c.id === id)?.label ?? "Uncategorised";
   const labelOf = (id: string) => activeAccounts.find((a) => a.id === id)?.name ?? "";
 
   const newRules = groups
-    .filter(([key]) => saveRule[key] && picks[key] && (ruleText[key] ?? "").trim() !== "")
-    .map(([key]) => ({ match: ruleText[key].trim(), targetId: picks[key] }));
-  const canImport = !!plan && plan.toAdd.length > 0 && !applying;
+    .map(([key, g]) => ({ key, match: (ruleText[key] ?? g.description).trim() }))
+    .filter(({ key, match }) => saveRule[key] && picks[key] && match !== "")
+    .map(({ key, match }) => ({ match, targetId: picks[key] }));
+  const canImport = !!plan && plan.toAdd.length > 0 && !applying && !loading;
 
   const apply = async () => {
     if (!plan || !mapping) return;
     setApplying(true);
-    const done = await runWrite(
-      "your bank import",
-      () => applyBankImport(adapter, { drafts: plan.toAdd, newRules, bankName, mapping }),
-      {
-        success: `Imported ${plan.toAdd.length} ${plan.toAdd.length === 1 ? "transaction" : "transactions"}${
-          newRules.length ? ` and saved ${newRules.length} ${newRules.length === 1 ? "rule" : "rules"}` : ""
-        }`,
-      },
+    const done = await runWrite("your bank import", () =>
+      applyBankImport(adapter, { drafts: plan.toAdd, newRules, bankName, mapping }),
     );
     setApplying(false);
-    if (done) onOpenChange(false);
+    if (!done) return;
+    const { added, skipped, rules: savedRules } = done;
+    const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    toast.success(
+      `Imported ${noun(added, "transaction", "transactions")}` +
+        (skipped ? `, skipped ${skipped} already imported` : "") +
+        (savedRules ? ` and saved ${noun(savedRules, "rule", "rules")}` : ""),
+    );
+    onOpenChange(false);
   };
 
   const columnSelect = (id: string, label: string, value: string | undefined, key: keyof BankMapping) => (
@@ -346,6 +366,43 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
                 </div>
               )}
 
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium">Every row</h3>
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Rows in the file and what happens to each</caption>
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-1 pr-2 font-medium">Date</th>
+                      <th className="px-2 py-1 font-medium">Description</th>
+                      <th className="px-2 py-1 text-right font-medium">Out</th>
+                      <th className="px-2 py-1 text-right font-medium">In</th>
+                      <th className="py-1 pl-2 font-medium">Category</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(showAll ? result.drafts : result.drafts.slice(0, PREVIEW_ROWS)).map((r) => {
+                      const key = rowKey(r);
+                      const will = willAdd.get(key);
+                      const category = will?.moneyCategoryId ? labelOfCategory(will.moneyCategoryId) : null;
+                      return (
+                        <tr key={`${key}`} className={`border-b last:border-0 ${will ? "" : "text-muted-foreground"}`}>
+                          <td className="whitespace-nowrap py-1 pr-2">{fmt.date(r.date, "short")}</td>
+                          <td className="px-2 py-1">{r.description || "(no description)"}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{r.type === "expense" ? fmt.money(r.amount) : ""}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{r.type === "income" ? fmt.money(r.amount) : ""}</td>
+                          <td className="py-1 pl-2">{will ? (category ?? "Uncategorised") : "Already imported, skipped"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {result.drafts.length > PREVIEW_ROWS && (
+                  <Button variant="outline" size="lg" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? `Show the first ${PREVIEW_ROWS}` : `Show all ${result.drafts.length} rows`}
+                  </Button>
+                )}
+              </div>
+
               {groups.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-sm font-medium">No rule matched these. Pick a category, or leave them uncategorised.</h3>
@@ -413,12 +470,12 @@ export function BankImportDialog({ open, onOpenChange }: { open: boolean; onOpen
             <Button variant="outline" size="lg" onClick={() => setStep(step === "preview" ? "mapping" : "pick")}>Back</Button>
           )}
           {step === "pick" && (
-            <Button size="lg" disabled={!read || reading || bankName.trim() === "" || accountId === "" || activeAccounts.length === 0} onClick={toMapping}>
+            <Button size="lg" disabled={!read || reading || loading || bankName.trim() === "" || accountId === "" || activeAccounts.length === 0} onClick={toMapping}>
               Next
             </Button>
           )}
           {step === "mapping" && (
-            <Button size="lg" disabled={!result || result.drafts.length === 0} onClick={() => setStep("preview")}>Preview</Button>
+            <Button size="lg" disabled={!result || result.drafts.length === 0 || loading} onClick={() => setStep("preview")}>Preview</Button>
           )}
           {step === "preview" && <Button size="lg" disabled={!canImport} onClick={() => void apply()}>Import</Button>}
         </DialogFooter>
