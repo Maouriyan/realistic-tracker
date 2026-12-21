@@ -1,0 +1,265 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createMemoryAdapter } from "@/data/memoryAdapter";
+import type { StorageAdapter } from "@/data/adapter";
+import {
+  MoneyRuleError, addTransaction, createAccount, deletePayment, deleteReceivable, deleteTransaction,
+  lendMoney, markReimbursable, reconcileAccount, recordPayment, unmarkReimbursable, updateTransaction,
+  type TxDraft,
+} from "@/data/repo/money";
+import { DuplicateLabelError, assertUniqueLabel } from "@/data/repo/labels";
+import { monthSpendByCategory } from "@/domain/budget";
+import { outstanding, receivableStatus } from "@/domain/money";
+
+let a: StorageAdapter;
+let bank: string, card: string, sav: string;
+const bal = async (id: string) => (await a.get("accounts", id))!.balance;
+const draft = (over: Partial<TxDraft> = {}): TxDraft => ({
+  date: "2026-12-10", amount: 100, type: "expense", reimbursable: false, moneyCategoryId: "food",
+  accountId: bank, toAccountId: null, note: "", importBatchId: null, importHash: null, ...over,
+});
+
+beforeEach(async () => {
+  a = createMemoryAdapter();
+  bank = (await createAccount(a, { name: "Bank", kind: "bank", balance: 1000 })).id;
+  card = (await createAccount(a, { name: "Card", kind: "credit_card", balance: 300 })).id;
+  sav = (await createAccount(a, { name: "Savings", kind: "savings", balance: 500 })).id;
+});
+
+describe("accounts", () => {
+  it("createAccount logs 'created'", async () => {
+    const logs = await a.list("accountLogs", { eq: { accountId: bank } });
+    expect(logs).toMatchObject([{ action: "created", balance: 1000, previousBalance: null }]);
+  });
+  it("refuses a duplicate name, case-insensitively, including archived", async () => {
+    const acc = (await a.get("accounts", sav))!;
+    await a.put("accounts", { ...acc, archived: true });
+    await expect(createAccount(a, { name: "  savings ", kind: "cash", balance: 0 })).rejects.toThrow(
+      "An account called “savings” already exists",
+    );
+  });
+  it("reconcile logs previous and new", async () => {
+    await reconcileAccount(a, bank, 850.5);
+    expect(await bal(bank)).toBe(850.5);
+    const logs = (await a.list("accountLogs", { eq: { accountId: bank } })).filter((l) => l.action === "reconciled");
+    expect(logs).toMatchObject([{ balance: 850.5, previousBalance: 1000 }]);
+    expect(Date.parse(logs[0].at)).not.toBeNaN();
+  });
+});
+
+describe("assertUniqueLabel", () => {
+  it("uses label for other tables, ignores exceptId", async () => {
+    const now = new Date().toISOString();
+    await a.put("habits", { id: "h1", label: "Water", kind: "build", target: 1, unit: null, sortOrder: 0, archived: false, createdAt: now, updatedAt: now });
+    await expect(assertUniqueLabel(a, "habits", " water")).rejects.toBeInstanceOf(DuplicateLabelError);
+    await expect(assertUniqueLabel(a, "habits", "Water", "h1")).resolves.toBeUndefined();
+    await expect(assertUniqueLabel(a, "habits", "Walk")).resolves.toBeUndefined();
+  });
+});
+
+describe("transactions", () => {
+  it("expense lowers bank and writes one log", async () => {
+    await addTransaction(a, draft());
+    expect(await bal(bank)).toBe(900);
+    const logs = (await a.list("accountLogs", { eq: { accountId: bank } })).filter((l) => l.action === "transaction");
+    expect(logs).toMatchObject([{ balance: 900, previousBalance: 1000 }]);
+  });
+  it("expense on card raises owed; no account changes nothing", async () => {
+    await addTransaction(a, draft({ accountId: card }));
+    expect(await bal(card)).toBe(400);
+    const before = (await a.list("accountLogs")).length;
+    await addTransaction(a, draft({ accountId: null }));
+    expect((await a.list("accountLogs")).length).toBe(before);
+  });
+  it("paying card bill (transfer bank→card) lowers both", async () => {
+    await addTransaction(a, draft({ type: "transfer", accountId: bank, toAccountId: card, moneyCategoryId: null }));
+    expect(await bal(bank)).toBe(900);
+    expect(await bal(card)).toBe(200);
+  });
+  it("archived accounts still receive deltas", async () => {
+    const acc = (await a.get("accounts", bank))!;
+    await a.put("accounts", { ...acc, archived: true });
+    await addTransaction(a, draft());
+    expect(await bal(bank)).toBe(900);
+  });
+  it("rounds balances (0.1 + 0.2)", async () => {
+    await reconcileAccount(a, bank, 0);
+    await addTransaction(a, draft({ type: "income", amount: 0.1 }));
+    await addTransaction(a, draft({ type: "income", amount: 0.2 }));
+    expect(await bal(bank)).toBe(0.3);
+  });
+  it("update changing account moves the delta from old to new account", async () => {
+    const t = await addTransaction(a, draft());
+    await updateTransaction(a, t.id, draft({ accountId: sav }));
+    expect(await bal(bank)).toBe(1000);
+    expect(await bal(sav)).toBe(400);
+  });
+  it("update changing type expense→income flips the delta", async () => {
+    const t = await addTransaction(a, draft());
+    await updateTransaction(a, t.id, draft({ type: "income" }));
+    expect(await bal(bank)).toBe(1100);
+  });
+  it("update with only a note change writes no extra log", async () => {
+    const t = await addTransaction(a, draft());
+    const n = (await a.list("accountLogs")).length;
+    await updateTransaction(a, t.id, draft({ note: "lunch" }));
+    expect((await a.list("accountLogs")).length).toBe(n);
+  });
+  it("delete restores balance and returns the row", async () => {
+    const t = await addTransaction(a, draft());
+    const gone = await deleteTransaction(a, t.id);
+    expect(gone.id).toBe(t.id);
+    expect(await bal(bank)).toBe(1000);
+    expect(await a.get("transactions", t.id)).toBeUndefined();
+  });
+  it("failed write leaves balances unchanged", async () => {
+    const failing: StorageAdapter = {
+      ...a,
+      transaction: (tables, fn) =>
+        a.transaction(tables, (tx) =>
+          fn({
+            ...tx,
+            put: (table, row) => (table === "accountLogs" ? Promise.reject(new Error("disk full")) : tx.put(table, row)),
+          }),
+        ),
+    };
+    await expect(addTransaction(failing, draft())).rejects.toThrow("disk full");
+    expect(await bal(bank)).toBe(1000);
+    expect(await a.list("transactions")).toEqual([]);
+  });
+});
+
+describe("lending", () => {
+  it("lendMoney from bank lowers bank 300 and creates open receivable 300", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "rent", date: "2026-12-10", fromAccountId: bank });
+    expect(await bal(bank)).toBe(700);
+    expect(r.kind).toBe("lent");
+    expect(outstanding(r, [])).toBe(300);
+    expect(receivableStatus(r, [], "2026-12-22")).toBe("open");
+    expect(await a.list("accountLogs", { eq: { accountId: bank } })).toHaveLength(2);
+  });
+  it("lending from a card raises owed (cash advance)", async () => {
+    await lendMoney(a, { who: "Sam", amount: 50, reason: "", date: "2026-12-10", fromAccountId: card });
+    expect(await bal(card)).toBe(350);
+  });
+  it("recordPayment 100 into bank raises bank, outstanding 200, status partly", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10", fromAccountId: bank });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: bank, note: "" });
+    expect(await bal(bank)).toBe(800);
+    const pays = await a.list("receivablePayments");
+    const rec = (await a.get("receivables", r.id))!;
+    expect(outstanding(rec, pays)).toBe(200);
+    expect(receivableStatus(rec, pays, "2026-12-22")).toBe("partly");
+    expect(rec.settledAt).toBeNull();
+  });
+  it("payment into a card lowers owed", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: card, note: "" });
+    expect(await bal(card)).toBe(200);
+  });
+  it("recordPayment above outstanding throws with message, changes nothing", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: bank, note: "" });
+    const err = await recordPayment(a, r.id, { date: "2026-12-13", amount: 200.01, toAccountId: bank, note: "" }).catch((e) => e);
+    expect(err).toBeInstanceOf(MoneyRuleError);
+    expect(err.message).toBe("That's more than the 200.00 still owed");
+    expect(await bal(bank)).toBe(1100);
+    expect(await a.list("receivablePayments")).toHaveLength(1);
+  });
+  it("rejects zero amount", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10" });
+    await expect(recordPayment(a, r.id, { date: "2026-12-12", amount: 0, toAccountId: null, note: "" })).rejects.toBeInstanceOf(MoneyRuleError);
+  });
+  it("final payment sets settledAt; deleting it clears it and reverses the account", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: null, note: "" });
+    const last = await recordPayment(a, r.id, { date: "2026-12-13", amount: 200, toAccountId: bank, note: "" });
+    expect((await a.get("receivables", r.id))!.settledAt).not.toBeNull();
+    expect(await bal(bank)).toBe(1200);
+    const removed = await deletePayment(a, last.id);
+    expect(removed.id).toBe(last.id);
+    expect(await bal(bank)).toBe(1000);
+    expect((await a.get("receivables", r.id))!.settledAt).toBeNull();
+  });
+  it("deleteReceivable restores bank balance (lend and payments)", async () => {
+    const r = await lendMoney(a, { who: "Sam", amount: 300, reason: "", date: "2026-12-10", fromAccountId: bank });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: sav, note: "" });
+    const gone = await deleteReceivable(a, r.id);
+    expect(gone.receivable.id).toBe(r.id);
+    expect(gone.payments).toHaveLength(1);
+    expect(await bal(bank)).toBe(1000);
+    expect(await bal(sav)).toBe(500);
+    expect(await a.list("receivables")).toEqual([]);
+    expect(await a.list("receivablePayments")).toEqual([]);
+  });
+});
+
+describe("reimbursable expenses", () => {
+  it("markReimbursable links receivable and expense leaves month spend", async () => {
+    const t = await addTransaction(a, draft({ note: "taxi" }));
+    const r = await markReimbursable(a, t.id, { who: "Work", dueDate: "2026-12-31" });
+    expect(r).toMatchObject({ kind: "reimbursement", amount: 100, transactionId: t.id, date: "2026-12-10", reason: "taxi", dueDate: "2026-12-31" });
+    const tx = (await a.get("transactions", t.id))!;
+    expect(tx.reimbursable).toBe(true);
+    expect(monthSpendByCategory(await a.list("transactions"), "2026-12").size).toBe(0);
+    expect(await bal(bank)).toBe(900);
+  });
+  it("only expenses, and only once", async () => {
+    const inc = await addTransaction(a, draft({ type: "income" }));
+    await expect(markReimbursable(a, inc.id, { who: "X" })).rejects.toBeInstanceOf(MoneyRuleError);
+    const t = await addTransaction(a, draft());
+    await markReimbursable(a, t.id, { who: "X" });
+    await expect(markReimbursable(a, t.id, { who: "X" })).rejects.toBeInstanceOf(MoneyRuleError);
+  });
+  it("unmark deletes the receivable, refused when payments exist", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await unmarkReimbursable(a, t.id);
+    expect((await a.get("transactions", t.id))!.reimbursable).toBe(false);
+    expect(await a.list("receivables")).toEqual([]);
+    const r2 = await markReimbursable(a, t.id, { who: "X" });
+    await recordPayment(a, r2.id, { date: "2026-12-12", amount: 10, toAccountId: null, note: "" });
+    await expect(unmarkReimbursable(a, t.id)).rejects.toThrow("Remove the payments recorded against this first");
+    expect(r.id).not.toBe(r2.id);
+  });
+  it("deleting expense with paid reimbursement is refused", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 10, toAccountId: bank, note: "" });
+    await expect(deleteTransaction(a, t.id)).rejects.toThrow("Remove the payments recorded against this first");
+    expect(await a.get("transactions", t.id)).toBeDefined();
+    expect(await bal(bank)).toBe(910);
+  });
+  it("deleting an expense with an unpaid reimbursement deletes the receivable too", async () => {
+    const t = await addTransaction(a, draft());
+    await markReimbursable(a, t.id, { who: "X" });
+    await deleteTransaction(a, t.id);
+    expect(await a.list("receivables")).toEqual([]);
+    expect(await bal(bank)).toBe(1000);
+  });
+  it("deleteReceivable clears reimbursable on the expense", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await deleteReceivable(a, r.id);
+    expect((await a.get("transactions", t.id))!.reimbursable).toBe(false);
+  });
+  it("update syncs receivable amount; rejects below received; rejects type change", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 60, toAccountId: null, note: "" });
+    await updateTransaction(a, t.id, draft({ amount: 80, reimbursable: true }));
+    expect((await a.get("receivables", r.id))!.amount).toBe(80);
+    expect((await a.get("transactions", t.id))!.reimbursable).toBe(true);
+    await expect(updateTransaction(a, t.id, draft({ amount: 50 }))).rejects.toThrow(
+      "This expense has already been partly paid back — the amount can't go below what you received",
+    );
+    await expect(updateTransaction(a, t.id, draft({ type: "income" }))).rejects.toBeInstanceOf(MoneyRuleError);
+    expect(await bal(bank)).toBe(920);
+  });
+  it("raising the amount reopens a settled reimbursement", async () => {
+    const t = await addTransaction(a, draft());
+    const r = await markReimbursable(a, t.id, { who: "X" });
+    await recordPayment(a, r.id, { date: "2026-12-12", amount: 100, toAccountId: null, note: "" });
+    await updateTransaction(a, t.id, draft({ amount: 120 }));
+    expect((await a.get("receivables", r.id))!.settledAt).toBeNull();
+  });
+});
