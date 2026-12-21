@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { App } from "@/App";
 import { exportWorkbook } from "@/backup/export";
 import { guessDefaults } from "@/data/localeDefaults";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
-import { setMood } from "@/data/repo/day";
+import { setJournal, setMood } from "@/data/repo/day";
 import { seedStarterSet } from "@/data/repo/setup";
 
 async function openData() {
@@ -68,5 +68,41 @@ describe("Settings → Data", () => {
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect((await adapter.list("moods")).map((m) => m.date).sort()).toEqual(["2026-12-01", "2026-12-02"]);
+  });
+
+  it("Replace shows what it removes, names a missing sheet, and Merge shows no removals", async () => {
+    const { adapter, user } = await openData();
+    await setJournal(adapter, "2026-12-01", "dear diary");
+    const wb = exportWorkbook(await adapter.snapshot());
+    delete wb.Sheets.Journal;
+    wb.SheetNames = wb.SheetNames.filter((n) => n !== "Journal");
+    await setMood(adapter, "2026-12-02", 2); // not in the file, so Replace removes it
+    await user.click(screen.getByRole("button", { name: "Restore…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Backup file"), new File([bytesOf(wb)], "b.xlsx"));
+    expect(await within(dialog).findByRole("row", { name: /Moods/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("columnheader", { name: "Removed" })).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("radio", { name: /Replace/ }));
+    expect(await within(dialog).findByRole("columnheader", { name: "Removed" })).toBeInTheDocument();
+    const moods = within(dialog).getByRole("row", { name: /Moods/ });
+    expect(within(moods).getAllByRole("cell").map((c) => c.textContent)).toEqual(["0", "0", "1", "1"]);
+    expect(within(dialog).getByText("This file has no Journal sheet — Replace will remove your 1 journal entry.")).toBeInTheDocument();
+  });
+
+  it("offers to back up this browser before applying", async () => {
+    const create = vi.fn(() => "blob:x");
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = vi.fn();
+    const { adapter, user } = await openData();
+    const file = new File([bytesOf(exportWorkbook(await adapter.snapshot()))], "b.xlsx");
+    await user.click(screen.getByRole("button", { name: "Restore…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Backup file"), file);
+    await within(dialog).findByRole("row", { name: /Moods/ });
+    await user.click(within(dialog).getByRole("button", { name: "Back up this browser first" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(async () => expect((await adapter.get("settings", "settings"))?.lastBackupAt).not.toBeNull());
+    expect(screen.getByRole("dialog")).toBeInTheDocument(); // still open: Apply is the next step
   });
 });

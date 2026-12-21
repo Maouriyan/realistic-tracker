@@ -24,7 +24,7 @@ async function mergeInto(a: StorageAdapter, file: File) {
   tick();
   const plan = await prepareRestore(a, file, "merge");
   if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
-  await plan.apply();
+  expect(await plan.apply()).toEqual({ ok: true });
 }
 
 const expense = (accountId: string, amount: number, note = ""): TxDraft => ({

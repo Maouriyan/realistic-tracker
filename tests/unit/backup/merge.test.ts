@@ -23,7 +23,7 @@ describe("merge", () => {
     );
     expect(result.journal).toHaveLength(1);
     expect(result.journal[0].text).toBe("new text");
-    expect(summary.journal).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(summary.journal).toEqual({ added: 0, updated: 1, unchanged: 0, removed: 0 });
   });
 
   it("keeps current when it is newer", () => {
@@ -32,7 +32,7 @@ describe("merge", () => {
       snap({ journal: [journal("2026-03-01", "theirs", MID)] }),
     );
     expect(result.journal[0].text).toBe("mine");
-    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1 });
+    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1, removed: 0 });
   });
 
   it("an incoming row as old as the current one does not win (a tie keeps what is here)", () => {
@@ -41,7 +41,7 @@ describe("merge", () => {
       snap({ journal: [journal("2026-03-01", "from the file", NEW)] }),
     );
     expect(result.journal[0].text).toBe("mine");
-    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1 });
+    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 1, removed: 0 });
   });
 
   it("current-only rows kept", () => {
@@ -50,7 +50,7 @@ describe("merge", () => {
       snap({ journal: [journal("2026-03-02", "only there", MID)] }),
     );
     expect(result.journal.map((j) => j.text).sort()).toEqual(["only here", "only there"]);
-    expect(summary.journal).toEqual({ added: 1, updated: 0, unchanged: 0 });
+    expect(summary.journal).toEqual({ added: 1, updated: 0, unchanged: 0, removed: 0 });
   });
 
   it("setup label match merges instead of duplicating", () => {
@@ -60,7 +60,7 @@ describe("merge", () => {
     );
     expect(result.habits).toHaveLength(1);
     expect(result.habits[0].id).toBe("h-current");
-    expect(summary.habits).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(summary.habits).toEqual({ added: 0, updated: 1, unchanged: 0, removed: 0 });
   });
 
   it("a label-matched habit's logs attach to the current id with rebuilt natural ids", () => {
@@ -140,8 +140,8 @@ describe("merge", () => {
       snap({ habits: [habit("h1", "A", NEW), habit("h2", "B", MID), habit("h3", "Only mine")] }),
       snap({ habits: [habit("h1", "A", MID), habit("h2", "B2", NEW), habit("h4", "C")] }),
     );
-    expect(summary.habits).toEqual({ added: 1, updated: 1, unchanged: 1 });
-    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 0 });
+    expect(summary.habits).toEqual({ added: 1, updated: 1, unchanged: 1, removed: 0 });
+    expect(summary.journal).toEqual({ added: 0, updated: 0, unchanged: 0, removed: 0 });
   });
 
   it("a current habit renamed in the backup is not claimed by a new habit that reuses its old label", () => {
@@ -206,7 +206,7 @@ describe("merge settles account balances", () => {
     expect(result.accountLogs).toEqual([
       expect.objectContaining({ accountId: "a1", action: "merge", previousBalance: 900, balance: 850, at: "2027-01-01T00:00:00.000Z" }),
     ]);
-    expect(summary.accounts).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(summary.accounts).toEqual({ added: 0, updated: 1, unchanged: 0, removed: 0 });
     expect(summary.accountLogs.added).toBe(1);
   });
 

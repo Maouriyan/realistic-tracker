@@ -3,7 +3,8 @@ import { TABLES, emptySnapshot, type AccountKind, type Row, type Snapshot, type 
 import { balanceDeltas, flowDelta, round2, type BalanceDelta } from "@/domain/money";
 import type { DateStr } from "@/lib/dates";
 
-export type MergeCounts = { added: number; updated: number; unchanged: number };
+/** `removed` is only ever non-zero for Replace: a merge keeps every row already here. */
+export type MergeCounts = { added: number; updated: number; unchanged: number; removed: number };
 export type MergeSummary = Record<TableName, MergeCounts>;
 
 type Stamped = { id: string; createdAt: string; updatedAt: string };
@@ -24,7 +25,7 @@ const norm = (s: string) => s.trim().toLowerCase();
 const labelOf = (table: SetupTable, row: unknown) => norm(String((row as Record<string, unknown>)[LABEL_FIELD[table]]));
 
 /** A string of every column but the two stamps, in a fixed key order, for comparing content. */
-function contentKey(row: object): string {
+export function contentKey(row: object): string {
   const rest = Object.fromEntries(Object.entries(row).filter(([k]) => k !== "createdAt" && k !== "updatedAt"));
   return JSON.stringify(rest, (_k, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -186,7 +187,7 @@ export function merge(
   for (const table of TABLES) {
     const rows = [...(current[table] as Stamped[])];
     const position = new Map(rows.map((r, i) => [r.id, i] as const));
-    const counts: MergeCounts = { added: 0, updated: 0, unchanged: 0 };
+    const counts: MergeCounts = { added: 0, updated: 0, unchanged: 0, removed: 0 };
     for (const inc of source[table] as Stamped[]) {
       const at = position.get(inc.id);
       if (at === undefined) {
@@ -212,7 +213,7 @@ export function merge(
   // Recount accounts: one the table pass kept can still have had its balance settled.
   const mine = new Map(current.accounts.map((a) => [a.id, a] as const));
   const merged = new Map(result.accounts.map((a) => [a.id, a] as const));
-  summary.accounts = { added: 0, updated: 0, unchanged: 0 };
+  summary.accounts = { added: 0, updated: 0, unchanged: 0, removed: 0 };
   for (const inc of source.accounts) {
     const cur = mine.get(inc.id);
     if (!cur) summary.accounts.added++;

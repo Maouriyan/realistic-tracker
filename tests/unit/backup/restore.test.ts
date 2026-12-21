@@ -4,7 +4,7 @@ import { exportWorkbook } from "@/backup/export";
 import { prepareRestore, resetEverything } from "@/backup/restore";
 import { createMemoryAdapter } from "@/data/memoryAdapter";
 import { guessDefaults } from "@/data/localeDefaults";
-import { setMood } from "@/data/repo/day";
+import { setJournal, setMood } from "@/data/repo/day";
 import { createItem, seedStarterSet } from "@/data/repo/setup";
 import { TABLES, type Snapshot } from "@/data/schema";
 
@@ -133,5 +133,78 @@ describe("prepareRestore", () => {
     await resetEverything(a);
     const snap = await a.snapshot();
     for (const t of TABLES) expect(snap[t]).toEqual([]);
+  });
+});
+
+describe("Replace shows what it will remove", () => {
+  it("counts rows here that the file lacks as Removed, per table", async () => {
+    const target = await seeded();
+    const file = await backupOf(target);
+    await setMood(target, "2026-12-02", 2);
+    const plan = await prepareRestore(target, file, "replace");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(plan.summary.moods).toEqual({ added: 0, updated: 0, unchanged: 1, removed: 1 });
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it("names each data sheet the file is missing and how much Replace would remove", async () => {
+    const target = await seeded();
+    await setJournal(target, "2026-12-01", "one");
+    await setJournal(target, "2026-12-02", "two");
+    const wb = exportWorkbook(await target.snapshot());
+    for (const name of ["Journal", "Weekly tasks"]) {
+      delete wb.Sheets[name];
+      wb.SheetNames = wb.SheetNames.filter((n) => n !== name);
+    }
+    const plan = await prepareRestore(target, fileOf(toBytes(wb)), "replace");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(plan.warnings).toEqual([
+      "This file has no Weekly tasks sheet.",
+      "This file has no Journal sheet — Replace will remove your 2 journal entries.",
+    ]);
+    expect(plan.summary.journal.removed).toBe(2);
+  });
+
+  it("Merge removes nothing and warns about nothing", async () => {
+    const target = await seeded();
+    await setJournal(target, "2026-12-01", "one");
+    const wb = exportWorkbook(await target.snapshot());
+    delete wb.Sheets.Journal;
+    wb.SheetNames = wb.SheetNames.filter((n) => n !== "Journal");
+    const plan = await prepareRestore(target, fileOf(toBytes(wb)), "merge");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    expect(plan.warnings).toEqual([]);
+    for (const t of TABLES) expect(plan.summary[t].removed, t).toBe(0);
+  });
+});
+
+describe("apply works from the data as it is when you press Apply", () => {
+  it("a write made after prepareRestore and before apply survives a merge", async () => {
+    const target = await seeded();
+    const file = await backupOf(target);
+    const plan = await prepareRestore(target, file, "merge");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    await setMood(target, "2026-12-03", 3);
+    await setJournal(target, "2026-12-03", "written while the dialog was open");
+    expect(await plan.apply()).toEqual({ ok: true });
+    expect((await target.list("moods")).map((m) => m.date).sort()).toEqual(["2026-12-01", "2026-12-03"]);
+    expect((await target.list("journal")).map((j) => j.text)).toEqual(["written while the dialog was open"]);
+  });
+
+  it("a label clash that appears after prepareRestore is refused at apply and writes nothing", async () => {
+    const target = await seeded();
+    const [first] = await target.list("habits");
+    const snap = await target.snapshot();
+    const file = fileOf(toBytes(exportWorkbook({
+      ...snap, habits: [{ ...first, label: "Brand new name", updatedAt: "2099-01-01T00:00:00.000Z" }], habitLogs: [],
+    })));
+    const plan = await prepareRestore(target, file, "merge");
+    if (!plan.ok) throw new Error(JSON.stringify(plan.errors));
+    await createItem(target, "habits", { label: "brand new name", kind: "build", target: 1, unit: null });
+    const before = await target.snapshot();
+    const outcome = await plan.apply();
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.errors[0].message).toContain("two habits called");
+    expect(await target.snapshot()).toEqual(before);
   });
 });

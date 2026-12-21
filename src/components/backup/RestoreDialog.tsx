@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -9,6 +10,7 @@ import { useAdapter } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
 import type { TableName } from "@/data/schema";
 import type { RestoreIssue, RestoreMode, RestorePlan } from "@/backup/restore";
+import { backUpNow } from "@/components/backup/backUpNow";
 
 const TABLE_NAMES: Record<TableName, string> = {
   settings: "Preferences", categories: "Time categories", timeSlots: "Hours", habits: "Habits",
@@ -37,6 +39,7 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const [plan, setPlan] = useState<RestorePlan | null>(null);
   const [reading, setReading] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -73,14 +76,25 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const apply = async () => {
     if (!plan?.ok) return;
     setApplying(true);
-    const done = await runWrite("your restore", () => plan.apply().then(() => true), { success: "Backup restored" });
+    const outcome = await runWrite("your restore", () => plan.apply());
     setApplying(false);
-    if (done) onOpenChange(false);
+    if (!outcome) return;
+    // The data here changed while the summary was open, and merging now would clash: show why instead.
+    if (!outcome.ok) return setPlan({ ok: false, errors: outcome.errors });
+    toast.success("Backup restored");
+    onOpenChange(false);
   };
 
+  const backUpFirst = async () => {
+    setBackingUp(true);
+    await backUpNow(adapter);
+    setBackingUp(false);
+  };
+
+  const replacing = mode === "replace";
   const shown = plan?.ok ? (Object.keys(plan.summary) as TableName[]).filter((t) => {
     const c = plan.summary[t];
-    return c.added + c.updated + c.unchanged > 0;
+    return c.added + c.updated + c.unchanged + c.removed > 0;
   }) : [];
 
   return (
@@ -143,6 +157,7 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                         <th className="px-2 py-1 text-right font-medium">Added</th>
                         <th className="px-2 py-1 text-right font-medium">Updated</th>
                         <th className="py-1 pl-2 text-right font-medium">Unchanged</th>
+                        {replacing && <th className="py-1 pl-2 text-right font-medium">Removed</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -152,10 +167,16 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                           <td className="px-2 py-1 text-right tabular-nums">{plan.summary[t].added}</td>
                           <td className="px-2 py-1 text-right tabular-nums">{plan.summary[t].updated}</td>
                           <td className="py-1 pl-2 text-right tabular-nums">{plan.summary[t].unchanged}</td>
+                          {replacing && <td className="py-1 pl-2 text-right tabular-nums">{plan.summary[t].removed}</td>}
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                )}
+                {plan.warnings.length > 0 && (
+                  <ul className="space-y-1 rounded-md border border-destructive p-3 text-sm">
+                    {plan.warnings.map((w) => <li key={w}>{w}</li>)}
+                  </ul>
                 )}
                 {plan.created.length > 0 && (
                   <div className="space-y-1 text-sm">
@@ -174,6 +195,9 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="outline" onClick={() => void backUpFirst()} disabled={backingUp || applying}>
+            Back up this browser first
+          </Button>
           <Button onClick={() => void apply()} disabled={!plan?.ok || reading || applying}>Apply</Button>
         </DialogFooter>
       </DialogContent>

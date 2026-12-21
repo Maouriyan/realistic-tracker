@@ -9,7 +9,9 @@ import {
   emptySnapshot, type Row, type Snapshot, type TableName,
 } from "@/data/schema";
 import { isValidDateStr, parseDateStr } from "@/lib/dates";
-import { LABEL_JOINER, SCHEMA_VERSION, SETUP_TYPES, habitHeaders, metricHeader, metricHeaders } from "./layout";
+import {
+  LABEL_JOINER, SCHEMA_VERSION, SETUP_TYPES, SHEETS, habitHeaders, metricHeader, metricHeaders, type SheetName,
+} from "./layout";
 
 /** `row` is the 1-based Excel row number. */
 export type RestoreIssue = { sheet: string; row: number; column?: string; message: string };
@@ -18,6 +20,8 @@ export type ParseResult = {
   snapshot: Snapshot;
   /** Setup items the file mentions but its Setup sheet does not define; the parser created them. */
   created: { table: SetupTable; label: string }[];
+  /** Data sheets of the layout that the workbook doesn't have at all (not just empty ones). */
+  missingSheets: SheetName[];
   errors: RestoreIssue[];
 };
 
@@ -464,7 +468,8 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     } else if (json !== undefined) rec.problem("Value", "importMappings must be a JSON array");
   }
 
-  return { snapshot: snap, created, errors: ctx.issues };
+  const missingSheets = SHEETS.map((s) => s.name).filter((n) => n !== "_meta" && !wb.SheetNames.includes(n));
+  return { snapshot: snap, created, missingSheets, errors: ctx.issues };
 }
 
 // ---------------------------------------------------------------------------------------------
