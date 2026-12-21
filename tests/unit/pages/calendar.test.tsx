@@ -1,3 +1,4 @@
+import { toDateStr } from "@/lib/dates";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -38,6 +39,14 @@ describe("Calendar", () => {
     const cell = await screen.findByRole("link", { name: /December 10, 2026/ });
     expect(await within(cell).findByRole("img", { name: "Mood 5 of 5" })).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: /Mood/ })).toHaveLength(1);
+  });
+
+  it("is a grid with rows and cells, and marks today", async () => {
+    await open("mon", toDateStr(new Date()).slice(0, 7) + "-15");
+    const grid = await screen.findByRole("grid");
+    expect(within(grid).getAllByRole("row")).toHaveLength(7);
+    expect(within(grid).getAllByRole("gridcell").length).toBeGreaterThanOrEqual(48);
+    expect(grid.querySelectorAll('[aria-current="date"]').length).toBe(1);
   });
 
   it("each row has a Week link", async () => {

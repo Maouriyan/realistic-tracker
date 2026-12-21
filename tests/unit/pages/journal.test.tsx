@@ -28,6 +28,19 @@ describe("Journal", () => {
     expect(items[0]).toHaveTextContent("Went for a Walk");
   });
 
+  it("never shows the no-match copy with an empty query", async () => {
+    await open({});
+    expect(screen.queryByText(/No entries match/)).not.toBeInTheDocument();
+    await screen.findByText("No journal entries yet. Write one on the Day page.");
+    expect(screen.queryByText(/No entries match/)).not.toBeInTheDocument();
+  });
+
+  it("shows no-match copy only for a non-empty search", async () => {
+    await open({ "2026-12-01": "hello" });
+    await userEvent.setup().type(await screen.findByRole("searchbox", { name: "Search journal" }), "zzz");
+    expect(await screen.findByText("No entries match “zzz”.")).toBeInTheDocument();
+  });
+
   it("lists newest first", async () => {
     await open({ "2026-12-01": "old", "2026-12-05": "new" });
     const items = await screen.findAllByRole("listitem");

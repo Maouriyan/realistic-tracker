@@ -72,27 +72,28 @@ export default function CalendarPage() {
         </div>
       </header>
       <div className="overflow-x-auto">
-        <div className="min-w-[34rem] space-y-1">
+        <div role="grid" aria-label={fmt.monthYear(month)} className="min-w-[34rem] space-y-1">
           <div className="grid grid-cols-[repeat(7,minmax(0,1fr))_3.5rem] gap-1" role="row">
             {days.slice(0, 7).map((d) => (
               <div key={d} role="columnheader" className="px-1 text-xs font-medium text-muted-foreground">
                 {fmt.weekdayShort(d)}
               </div>
             ))}
-            <div />
+            <div role="columnheader" className="sr-only">Week</div>
           </div>
           {weeks.map((row) => (
-            <div key={row[0]} className="grid grid-cols-[repeat(7,minmax(0,1fr))_3.5rem] gap-1">
+            <div key={row[0]} role="row" className="grid grid-cols-[repeat(7,minmax(0,1fr))_3.5rem] gap-1">
               {row.map((d) => {
                 const mood = moodOf.get(d);
                 const top = topCats(d);
                 const total = top.reduce((n, x) => n + x.hours, 0);
                 return (
+                  <div key={d} role="gridcell" className="contents">
                   <Link
-                    key={d}
                     to="/day"
                     search={{ date: d }}
                     aria-label={fmt.date(d, "long")}
+                    aria-current={d === today ? "date" : undefined}
                     data-date={d}
                     className={cn(
                       "flex min-h-16 flex-col justify-between rounded-md border p-1 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -101,7 +102,7 @@ export default function CalendarPage() {
                     )}
                   >
                     <span className="flex items-center justify-between">
-                      <span className={cn(d === today && "font-semibold")}>{Number(d.slice(8))}</span>
+                      <span className={cn(d === today && "font-semibold")}>{fmt.dayOfMonth(d)}</span>
                       {mood !== undefined && (
                         <span
                           role="img"
@@ -119,11 +120,14 @@ export default function CalendarPage() {
                       </span>
                     )}
                   </Link>
+                  </div>
                 );
               })}
-              <Button asChild variant="ghost" className="h-auto min-h-10 px-1 text-xs">
-                <Link to="/week" search={{ date: row[0] }} aria-label={`Open week of ${fmt.date(row[0], "long")}`}>Week</Link>
-              </Button>
+              <div role="gridcell" className="contents">
+                <Button asChild variant="ghost" className="h-auto min-h-10 px-1 text-xs">
+                  <Link to="/week" search={{ date: row[0] }} aria-label={`Open week of ${fmt.date(row[0], "long")}`}>Week</Link>
+                </Button>
+              </div>
             </div>
           ))}
         </div>

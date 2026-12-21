@@ -18,7 +18,7 @@ export default function JournalPage() {
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold tracking-tight">Journal</h1>
       <Input type="search" aria-label="Search journal" className="h-10" placeholder="Search entries" value={q} onChange={(e) => setQ(e.target.value)} />
-      {!isLoading && all.length === 0 ? (
+      {isLoading ? null : all.length === 0 ? (
         <EmptyState>No journal entries yet. Write one on the Day page.</EmptyState>
       ) : shown.length === 0 ? (
         <EmptyState>No entries match “{q.trim()}”.</EmptyState>
