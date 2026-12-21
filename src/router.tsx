@@ -6,6 +6,7 @@ import {
   redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { isValidDateStr } from "@/lib/dates";
 import { AppShell } from "@/components/layout/AppShell";
 import { OnboardingGate } from "@/components/layout/OnboardingGate";
 import DashboardPage from "@/pages/Dashboard";
@@ -23,7 +24,7 @@ export type DateSearch = { date?: string };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function validateDateSearch(search: Record<string, unknown>): DateSearch {
-  return typeof search.date === "string" && DATE_RE.test(search.date) ? { date: search.date } : {};
+  return typeof search.date === "string" && DATE_RE.test(search.date) && isValidDateStr(search.date) ? { date: search.date } : {};
 }
 
 const rootRoute = createRootRoute({ component: OnboardingGate });

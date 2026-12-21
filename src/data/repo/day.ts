@@ -61,6 +61,14 @@ export async function setHabitCount(a: StorageAdapter, date: DateStr, habitId: s
   else await upsert(a, "habitLogs", id, { date, habitId, count });
 }
 
+/** Adds `delta` to the habit's count inside one transaction, so quick taps never lose one. Floors at 0. */
+export async function bumpHabit(a: StorageAdapter, date: DateStr, habitId: string, delta: number): Promise<void> {
+  await a.transaction(["habitLogs"], async (tx) => {
+    const old = (await tx.get("habitLogs", habitLogId(date, habitId)))?.count ?? 0;
+    await setHabitCount(tx, date, habitId, Math.max(0, old + delta));
+  });
+}
+
 export async function setMood(a: StorageAdapter, date: DateStr, score: number | null): Promise<void> {
   if (score === null) await a.delete("moods", moodId(date));
   else await upsert(a, "moods", moodId(date), { date, score });

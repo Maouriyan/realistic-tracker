@@ -3,7 +3,6 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { DateNav } from "@/components/common/DateNav";
 import { useFormatters } from "@/data/hooks";
 import { toDateStr, type DateStr } from "@/lib/dates";
-import { cn } from "@/lib/utils";
 import { BalanceToday } from "./BalanceToday";
 import { DayTransactions } from "./DayTransactions";
 import { HabitList } from "./HabitList";
@@ -13,9 +12,9 @@ import { MoodPicker } from "./MoodPicker";
 import { Numbers } from "./Numbers";
 import { TaskBlocks } from "./TaskBlocks";
 
-function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn("space-y-3 rounded-lg border bg-card p-4 text-card-foreground", className)}>
+    <section aria-label={title} className="space-y-3 rounded-lg border bg-card p-4 text-card-foreground">
       <h2 className="text-base font-medium">{title}</h2>
       {children}
     </section>
@@ -37,15 +36,17 @@ export default function DayPage() {
         <p className="text-sm text-muted-foreground">{fmt.weekday(date)}, {fmt.date(date, "long")}</p>
         <DateNav date={date} onChange={go} />
       </header>
-      <div className="grid items-start gap-4 lg:grid-cols-2 lg:[&>*:not(:first-child)]:col-start-2">
-        <Section title="Hours" className="lg:row-span-7"><HourGrid key={date} date={date} /></Section>
-        <Section title="Habits"><HabitList date={date} /></Section>
-        <Section title="Mood"><MoodPicker date={date} /></Section>
-        <Section title="Numbers"><Numbers date={date} /></Section>
-        <Section title="Balance today"><BalanceToday date={date} /></Section>
-        <Section title="Money"><DayTransactions key={date} date={date} /></Section>
-        <Section title="Tasks"><TaskBlocks key={date} date={date} /></Section>
-        <Section title="Journal"><JournalBox date={date} /></Section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Section title="Hours"><HourGrid key={date} date={date} /></Section>
+        <div className="space-y-4">
+          <Section title="Habits"><HabitList date={date} /></Section>
+          <Section title="Mood"><MoodPicker date={date} /></Section>
+          <Section title="Numbers"><Numbers date={date} /></Section>
+          <Section title="Balance today"><BalanceToday date={date} /></Section>
+          <Section title="Money"><DayTransactions key={date} date={date} /></Section>
+          <Section title="Tasks"><TaskBlocks key={date} date={date} /></Section>
+          <Section title="Journal"><JournalBox date={date} /></Section>
+        </div>
       </div>
     </div>
   );

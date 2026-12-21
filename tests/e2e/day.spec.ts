@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+test.use({ viewport: { width: 1280, height: 900 } });
+
 test("log 07:00 as Work, tick a habit, add an expense — all persist after reload", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("radio", { name: /Working professional/ }).click();
@@ -10,6 +12,18 @@ test("log 07:00 as Work, tick a habit, add an expense — all persist after relo
 
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Day" }).click();
   await expect(page.getByRole("heading", { name: "Day", level: 1 })).toBeVisible();
+
+  // two columns: Hours on the left, right-column sections evenly spaced
+  const names = ["Habits", "Mood", "Numbers", "Balance today", "Money", "Tasks", "Journal"];
+  const boxes = [];
+  for (const n of names) boxes.push((await page.getByRole("region", { name: n }).boundingBox())!);
+  const hoursBox = (await page.getByRole("region", { name: "Hours" }).boundingBox())!;
+  expect(boxes[0].x).toBeGreaterThan(hoursBox.x + hoursBox.width - 1);
+  for (let i = 1; i < boxes.length; i++) {
+    const gap = boxes[i].y - (boxes[i - 1].y + boxes[i - 1].height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(24);
+  }
 
   // hours: the 07:00 cell, then Work in the picker
   const hours = page.getByRole("region", { name: "Hours" });

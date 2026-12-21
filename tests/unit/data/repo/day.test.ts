@@ -3,7 +3,7 @@ import { createMemoryAdapter } from "@/data/memoryAdapter";
 import type { StorageAdapter } from "@/data/adapter";
 import { slotId } from "@/data/ids";
 import {
-  addBlock, addTask, appendJournal, assignRange, clearHalves, deleteBlock, deleteTask, restoreBlock, restoreTask,
+  addBlock, addTask, bumpHabit, appendJournal, assignRange, clearHalves, deleteBlock, deleteTask, restoreBlock, restoreTask,
   setDailyBalance, setHabitCount, setJournal, setMetric, setMood, toggleSlot, toggleTask, updateBlock, updateTask,
 } from "@/data/repo/day";
 
@@ -70,6 +70,15 @@ describe("daily facts", () => {
     expect(await a.list("dailyBalances")).toMatchObject([{ id: `bal:${D}`, amount: 850 }]);
     await setDailyBalance(a, D, null);
     expect(await a.list("dailyBalances")).toHaveLength(0);
+  });
+});
+
+describe("bumpHabit", () => {
+  it("two concurrent bumps give count 2, and going below 0 deletes the log", async () => {
+    await Promise.all([bumpHabit(a, D, "h1", 1), bumpHabit(a, D, "h1", 1)]);
+    expect(await a.list("habitLogs")).toMatchObject([{ count: 2 }]);
+    await bumpHabit(a, D, "h1", -5);
+    expect(await a.list("habitLogs")).toHaveLength(0);
   });
 });
 

@@ -199,7 +199,7 @@ export function HourGrid({ date }: { date: DateStr }) {
                         key={c.id}
                         type="button"
                         aria-pressed={on}
-                        className={cn(chipToggle, "min-h-10", on ? "border-primary ring-1 ring-primary" : "border-transparent opacity-80")}
+                        className={cn(chipToggle, "min-h-10 min-w-10", on ? "border-primary ring-1 ring-primary" : "border-transparent opacity-80")}
                         onClick={() => void runWrite("your hours", () => toggleSlot(a, date, hour, half, c.id, !on))}
                       >
                         <CategoryChip category={c} />

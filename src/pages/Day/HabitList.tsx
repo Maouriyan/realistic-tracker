@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useAdapter, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
-import { setHabitCount } from "@/data/repo/day";
+import { bumpHabit, setHabitCount } from "@/data/repo/day";
 import type { Row } from "@/data/schema";
 import { isDone } from "@/domain/habits";
 import type { DateStr } from "@/lib/dates";
@@ -17,7 +17,7 @@ function counterText(h: Row<"habits">, count: number): string {
   return `${count} / ${h.target}${h.unit ? ` ${h.unit}` : ""}`;
 }
 
-function HabitRow({ habit, count, onSet }: { habit: Row<"habits">; count: number; onSet: (n: number) => void }) {
+function HabitRow({ habit, count, onSet, onBump }: { habit: Row<"habits">; count: number; onSet: (n: number) => void; onBump: (delta: number) => void }) {
   const done = isDone(habit, count);
   const toggle = habit.kind === "build" && habit.target === 1;
   return (
@@ -38,7 +38,7 @@ function HabitRow({ habit, count, onSet }: { habit: Row<"habits">; count: number
         </button>
       ) : (
         <div className="flex items-center gap-2">
-          <button type="button" className={stepBtn} aria-label={`Decrease ${habit.label}`} disabled={count === 0} onClick={() => onSet(count - 1)}>
+          <button type="button" className={stepBtn} aria-label={`Decrease ${habit.label}`} disabled={count === 0} onClick={() => onBump(-1)}>
             <Minus className="h-4 w-4" />
           </button>
           <span
@@ -47,7 +47,7 @@ function HabitRow({ habit, count, onSet }: { habit: Row<"habits">; count: number
           >
             {counterText(habit, count)}
           </span>
-          <button type="button" className={stepBtn} aria-label={`Increase ${habit.label}`} onClick={() => onSet(count + 1)}>
+          <button type="button" className={stepBtn} aria-label={`Increase ${habit.label}`} onClick={() => onBump(1)}>
             <Plus className="h-4 w-4" />
           </button>
         </div>
@@ -78,6 +78,7 @@ export function HabitList({ date }: { date: DateStr }) {
           habit={h}
           count={counts.get(h.id) ?? 0}
           onSet={(n) => void runWrite("your habit", () => setHabitCount(a, date, h.id, n))}
+          onBump={(d) => void runWrite("your habit", () => bumpHabit(a, date, h.id, d))}
         />
       ))}
     </ul>

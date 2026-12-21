@@ -206,6 +206,13 @@ describe("tasks and journal", () => {
 });
 
 describe("date navigation", () => {
+  it("an impossible ?date= falls back to today instead of crashing", async () => {
+    const a = await setup();
+    await open(a, "2026-02-31");
+    expect(await screen.findByRole("region", { name: "Hours" })).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+
   it("Previous and Next change the day, and Today returns to today", async () => {
     const a = await setup();
     await setHabitCount(a, "2026-12-09", "x", 1); // unrelated log; just makes the day non-empty
