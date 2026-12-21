@@ -6,8 +6,10 @@ The backup is an `.xlsx` workbook, `realistic-tracker-backup-YYYY-MM-DD.xlsx` (t
 
 - **One header row per sheet**, with the exact header text below. Sheets are in the order listed here. Columns are matched by header text, and a sheet may be empty apart from its header.
 - **Rows link by label, not by id.** A transaction's `Category` holds the money category's label ("Groceries") and `Account` holds the account's name ("HDFC Savings"). On import an unknown label creates the item. Archived items are included, so their labels still resolve.
-- **`id` and `updatedAt` are optional.** They sit at the far right of a sheet. Leave them blank (or delete the column) for rows you type by hand. When `id` is present the row is matched by it; otherwise by label or natural key. A row with no `updatedAt` always wins a merge. The file cannot grey these columns out (the spreadsheet library can't style cells), so leave them alone unless you know what you're doing.
-- **Dates** are real Excel date cells (shown as `yyyy-mm-dd`). Time-stamped columns (`When`, `updatedAt`) are date cells with a time of day. Dates are calendar days with no time zone.
+- **`id` and `updatedAt` are optional.** Where a sheet has them they sit at the far right (`id` last, or `id, updatedAt`). Leave them blank (or delete the column) for rows you type by hand. When `id` is present the row is matched by it; otherwise by label or natural key. A row with no `updatedAt` always wins a merge. The file cannot grey these columns out (the spreadsheet library can't style cells), so leave them alone unless you know what you're doing.
+- **Dates** (`Date`, `Due date`, `Settled`, `Week start`) are real Excel date cells shown as `yyyy-mm-dd`. They are calendar days with no time of day and no time zone: the cell holds midnight of that day, written so it is the same day in every zone.
+- **Moments** (`updatedAt`, `Created`, Account history `When`, `_meta` `exportedAt`, and the timestamps in Preferences) are **ISO 8601 UTC text**, exactly as stored, such as `2026-12-21T08:00:00.123Z`. They are text on purpose: a date cell cannot carry a zone, and the merge rule compares `updatedAt` to the millisecond. If you type one by hand, use the same form (or leave it blank).
+- **`createdAt` is not exported**, except as `Created` on Setup rows. On import the parser sets `createdAt = updatedAt ?? exportedAt`.
 - **Amounts and counts** are numbers, never text. A currency symbol or thousands separator in a cell makes it text.
 - **Yes/no columns** (`Archived`, `Counts as sleep`, `Get back`, `Done`, ...) hold `Yes`, or are blank for no.
 - **Blank** means no value (`null`). An empty string and a missing value are the same thing.
@@ -16,14 +18,16 @@ The backup is an `.xlsx` workbook, `realistic-tracker-backup-YYYY-MM-DD.xlsx` (t
 
 ### Reading dates in code
 
-SheetJS keeps a date cell's value as the wall-clock time read as UTC, so `cell.v` shifts by the local UTC offset when read with `cellDates: true`. Read sheets with `XLSX.utils.sheet_to_json(ws, { cellDates: true })` (which corrects for this), or use the `getUTC*` getters on the raw value. Do not mix the two.
+Read the workbook with `XLSX.read(data, { type: "array", cellDates: true })`. A date cell then holds UTC midnight of its calendar day. Take the day from the UTC getters, or read with `XLSX.utils.sheet_to_json(ws, { UTC: true })` and take `toISOString().slice(0, 10)`. Do **not** use the local getters or the default `sheet_to_json` conversion: they shift the day or add a time of day in zones with a DST gap at midnight (for example America/Santiago).
+
+Moments are plain text; compare them as strings or parse them with `new Date(text)`.
 
 ## Sheets
 
 ### Preferences — `Key, Value`
-One row per setting, taken from the settings record (every field except `id`): `appName`, `currency` (ISO code such as `INR`), `locale` (such as `en-IN`), `weightUnit` (`kg` or `lb`), `weekStart` (`mon` or `sun`), `clock` (`12h` or `24h`), `theme` (`light`, `dark` or `system`), `backupReminderDays`, `lastBackupAt`, `onboarded` (`Yes` or blank), `schemaVersion`, `firstUsedAt`, `backupSnoozedUntil`, `createdAt`, `updatedAt`. Timestamps are ISO 8601 text. 
+One row per setting, taken from the settings record (every field except `id`): `appName`, `currency` (ISO code such as `INR`), `locale` (such as `en-IN`), `weightUnit` (`kg` or `lb`), `weekStart` (`mon` or `sun`), `clock` (`12h` or `24h`), `theme` (`light`, `dark` or `system`), `backupReminderDays`, `lastBackupAt`, `onboarded` (`Yes` or blank), `schemaVersion`, `firstUsedAt`, `backupSnoozedUntil`, `createdAt`, `updatedAt`. Timestamps are ISO 8601 UTC text. 
 
-### Setup — `Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, id`
+### Setup — `Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, Created, id`
 One row per setup item, grouped by `Type`, each group in `Order`.
 
 | Type | Columns used |
@@ -34,7 +38,7 @@ One row per setup item, grouped by `Type`, each group in `Order`.
 | `Money category` | Label, Color, Kind (`expense` or `income`), Monthly budget (optional number), Archived, Order |
 | `Weekly group` | Label, Color, Archived, Order |
 
-`Color` is a CSS colour such as `#fecaca`. Columns a type doesn't use are blank. Labels are unique within a type, ignoring case and spaces. `id` is optional.
+`Color` is a CSS colour such as `#fecaca`. Columns a type doesn't use are blank. Labels are unique within a type, ignoring case and spaces. `Created` is the item's creation moment (ISO text); habit streaks count from it, so keep it. Blank means created at import time. `id` is optional.
 
 ### Accounts — `Name, Kind, Balance, Archived, Order, id`
 `Kind` is `bank`, `cash`, `savings` or `credit_card`. `Balance` is the current balance as a number (what is owed, for a credit card). `id` is optional.
@@ -44,26 +48,25 @@ One row per setup item, grouped by `Type`, each group in `Order`.
 
 ### Habits — `Date, <one column per habit>`
 `Date`, then one column per habit, headed by the habit's label, in Setup `Order` (archived habits included). The cell is the count for that day (`1` = done for a simple habit; `0` is a logged zero, blank is nothing logged). One row per day with any habit entry.
-If a habit's label would repeat an earlier header (a habit called `Date`, say), that header gets ` (2)`, ` (3)`, ... appended so headers never repeat. Treat the habit columns as positional: the n-th habit column after `Date` is the n-th habit in Setup order.
+If a habit's label would repeat an earlier header (a habit called `Date`, say), that header gets ` (2)`, ` (3)`, ... appended so headers never repeat. Columns are matched by header text, in any order: run `habitHeaders` over the labels of the file's own Habit rows in Setup to get the expected headers (this covers the ` (2)` case). Any other header is an unknown habit label and creates a new habit.
 
 ### Daily — `Date, Mood, Balance, <one column per metric>`
-Mood, daily balance and metric values, one row per day with any of them. `Mood` is a whole number 1 to 5. `Balance` is the day's balance as a number. Each metric column is headed `{label} ({unit})`, such as `Weight (kg)`, or just `{label}` when the metric has no unit, in Setup `Order`. The same de-duplication rule as Habits applies (a metric called `Mood` becomes `Mood (2)`), and the metric columns are positional too.
+Mood, daily balance and metric values, one row per day with any of them. `Mood` is a whole number 1 to 5. `Balance` is the day's balance as a number. Each metric column is headed `{label} ({unit})`, such as `Weight (kg)`, or just `{label}` when the metric has no unit, in Setup `Order`. The same de-duplication rule as Habits applies (a metric called `Mood` becomes `Mood (2)`). Metric columns are matched by header text too: run `metricHeaders` over the file's Metric rows in Setup; any other header after `Balance` is an unknown metric and creates one (the unit is read from the trailing `(...)`).
 
-### Transactions — `Date, Type, Amount, Category, Account, To account, Get back, Note, id, updatedAt`
-`Type` is `expense`, `income` or `transfer`. `Amount` is a positive number. `Category` is a money category label, blank when uncategorised (and for transfers). `Account` is the account name (the source, for a transfer). `To account` is only for transfers. `Get back` is `Yes` for an expense that is owed back to you (see Owed to me). `id`, `updatedAt` optional.
+### Transactions — `Date, Type, Amount, Category, Account, To account, Get back, Note, Import hash, Import batch, id, updatedAt`
+`Type` is `expense`, `income` or `transfer`. `Amount` is a positive number. `Category` is a money category label, blank when uncategorised (and for transfers). `Account` is the account name (the source, for a transfer). `To account` is only for transfers. `Get back` is `Yes` for an expense that is owed back to you (see Owed to me). `Import hash` and `Import batch` are set on rows that came from a bank-statement import (they stop the same line being imported twice); blank otherwise. `id`, `updatedAt` optional.
 
-### Owed to me — `Date, Who, Kind, Reason, Amount, Due date, From account, Settled, Expense id, id, updatedAt`
-Money other people owe you. `Kind` is `lent`, `reimbursement` or `other`. `Amount` is the full amount, positive. `Due date` and `From account` are optional. `Settled` is the day it was fully paid back, blank while something is outstanding. `Expense id` links a `reimbursement` to its transaction's `id`; blank for the others. `id`, `updatedAt` optional.
-The archived flag isn't written to this sheet.
+### Owed to me — `Date, Who, Kind, Reason, Amount, Due date, From account, Settled, Archived, Expense id, id, updatedAt`
+Money other people owe you. `Kind` is `lent`, `reimbursement` or `other`. `Amount` is the full amount, positive. `Due date` and `From account` are optional. `Settled` is the day it was fully paid back (a date cell), blank while something is outstanding; the parser restores it as the start of that day in local time. `Archived` is `Yes` or blank. `Expense id` links a `reimbursement` to its transaction's `id`; blank for the others. `id`, `updatedAt` optional.
 
 ### Owed payments — `Date, Owed id, Who, Amount, Into account, Note, id`
 Money received against an Owed to me row. `Owed id` is that row's `id` and is how the payment finds its debt; `Who` repeats the debtor's name for people reading the sheet. `Into account` is an account name, blank if the money wasn't put in an account. `id` optional.
 
 ### Account history — `When, Account, Action, Balance, Previous balance, id`
-The log of balance changes. `When` is a date with a time. `Action` is `created`, `updated`, `reconciled` or `transaction`. `Balance` is the balance after, `Previous balance` the one before (blank for `created`). `id` optional.
+The log of balance changes. `When` is the moment as ISO 8601 UTC text. `Action` is `created`, `updated`, `reconciled` or `transaction`. `Balance` is the balance after, `Previous balance` the one before (blank for `created`). `id` optional.
 
-### Tasks — `Date, Block, Start, End, Task, Done, Order, id`
-The daily plan. One row per task; a block with no tasks is one row with `Task` empty. A block is identified by `Date`, `Block` (its title), `Start` and `End`; rows sharing those four belong to the same block, and block order follows `Start`. `Order` is the task's position inside its block. `id` is the task's id and is optional. The block's own id is not written.
+### Tasks — `Date, Block, Start, End, Task, Done, Order, Block order, Block id, id`
+The daily plan. One row per task; a block with no tasks is one row with `Task` empty. Rows sharing `Block id` belong to the same block; when `Block id` is blank, rows sharing `Date`, `Block` (its title), `Start` and `End` do. `Block order` is the block's position within its day (the block's sortOrder, not derived from `Start`). `Order` is the task's position inside its block. `Block id` and `id` (the task's id) are optional; an empty block's row has no `id`.
 
 ### Weekly tasks — `Week start, Group, Task, Done, Order, id, updatedAt`
 `Week start` is the date the week begins on (Monday or Sunday, per `weekStart`). `Group` is a weekly group label. `Order` is the position within the group for that week. `id`, `updatedAt` optional.
@@ -71,14 +74,14 @@ The daily plan. One row per task; a block with no tasks is one row with `Task` e
 ### Journal — `Date, Text`
 One row per day with an entry.
 
-### Import rules — `Source, Keyword, Target, Order`
-Rules for file imports. `Source` is `calendar` (an event whose title contains `Keyword` goes to the time category `Target`) or `bank` (a statement line containing `Keyword` goes to the money category `Target`). `Order` is the rule's position, oldest first.
+### Import rules — `Source, Keyword, Target, Order, id`
+Rules for file imports. `Source` is `calendar` (an event whose title contains `Keyword` goes to the time category `Target`) or `bank` (a statement line containing `Keyword` goes to the money category `Target`). `Order` is the rule's position, oldest first. `id` is optional.
 
 ### _meta — `Key, Value`
 | Key | Value |
 |---|---|
 | `schemaVersion` | `1`. The layout version. |
-| `exportedAt` | ISO 8601 timestamp of the export. |
+| `exportedAt` | ISO 8601 UTC text of the export moment. |
 | `appVersion` | App version that wrote the file. |
 | `dashboardLayout` | JSON `{"layouts": {"lg": [...], "md": [...], "sm": [...], "xs": [...]}, "hidden": [...]}`, or blank. |
 | `importMappings` | JSON array of `{"id", "updatedAt", "bankName", "mapping"}`, saved bank-statement column mappings. `[]` when there are none. |

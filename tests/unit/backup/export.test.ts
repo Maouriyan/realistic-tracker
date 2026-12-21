@@ -7,7 +7,6 @@ import { createImportRule, createItem } from "@/data/repo/setup";
 import { slotId } from "@/data/ids";
 import { backupFilename, exportBackupFile, exportWorkbook } from "@/backup/export";
 import { HALF_HOUR_COLUMNS, SHEETS } from "@/backup/layout";
-import { parseDateStr, toDateStr } from "@/lib/dates";
 
 const stamp = { createdAt: "2026-12-21T08:00:00.000Z", updatedAt: "2026-12-21T08:00:00.000Z" };
 
@@ -15,7 +14,13 @@ const stamp = { createdAt: "2026-12-21T08:00:00.000Z", updatedAt: "2026-12-21T08
 const roundTrip = (wb: XLSX.WorkBook) =>
   XLSX.read(XLSX.write(wb, { type: "array", bookType: "xlsx", cellDates: true }), { type: "array", cellDates: true });
 const rows = (wb: XLSX.WorkBook, sheet: string) =>
-  XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheet], { defval: null });
+  XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheet], { defval: null, UTC: true });
+/** A date cell read back: its calendar day, asserting it is exactly UTC midnight (no time of day). */
+const day = (v: unknown) => {
+  const iso = (v as Date).toISOString();
+  expect(iso.slice(10)).toBe("T00:00:00.000Z");
+  return iso.slice(0, 10);
+};
 const header = (wb: XLSX.WorkBook, sheet: string) =>
   (XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheet], { header: 1 })[0] ?? []) as string[];
 
@@ -67,7 +72,7 @@ describe("backup export", () => {
     expect(hours[0]["13:30"]).toBe("Family");
     expect(hours[0]["00:30"]).toBeNull();
     expect(Object.keys(hours[0])).toEqual(["Date", ...HALF_HOUR_COLUMNS]);
-    expect(toDateStr(hours[0].Date as Date)).toBe("2026-12-21");
+    expect(day(hours[0].Date)).toBe("2026-12-21");
   });
 
   it("Hours joins labels by category sort order", async () => {
@@ -96,7 +101,7 @@ describe("backup export", () => {
     expect(h).toContain("date (2)");
     expect(new Set(h.map((x) => x.toLowerCase())).size).toBe(h.length);
     const data = rows(wb, "Habits");
-    expect(data.map((r) => toDateStr(r.Date as Date))).toEqual(["2026-12-19", "2026-12-20"]);
+    expect(data.map((r) => day(r.Date))).toEqual(["2026-12-19", "2026-12-20"]);
     expect(data[1].Water).toBe(5);
     expect(data[0]["Old habit"]).toBe(0);
   });
@@ -127,7 +132,7 @@ describe("backup export", () => {
     const tx = rows(wb, "Transactions");
     expect(tx).toHaveLength(2);
     expect(tx[0]).toMatchObject({ Type: "expense", Amount: 250.75, Category: "Groceries", Account: "HDFC Savings", "To account": null, "Get back": null, Note: "weekly shop" });
-    expect(toDateStr(tx[0].Date as Date)).toBe("2026-12-20");
+    expect(day(tx[0].Date)).toBe("2026-12-20");
     expect(typeof tx[0].id).toBe("string");
     expect(tx[1]).toMatchObject({ Category: null, "Get back": "Yes", Note: null });
     // id and updatedAt are the last two columns
@@ -141,7 +146,7 @@ describe("backup export", () => {
     const wb = roundTrip(exportWorkbook(await a.snapshot()));
     const owed = rows(wb, "Owed to me");
     expect(owed[0]).toMatchObject({ Who: "Sam", Kind: "lent", Reason: "Lunch", Amount: 100, "From account": "Bank", id: r.id });
-    expect(toDateStr(owed[0]["Due date"] as Date)).toBe("2026-12-30");
+    expect(day(owed[0]["Due date"])).toBe("2026-12-30");
     expect(owed[0].Settled).toBeInstanceOf(Date);
     expect(rows(wb, "Owed payments")[0]).toMatchObject({ "Owed id": r.id, Who: "Sam", Amount: 100, "Into account": "Bank", Note: "thanks" });
     const hist = rows(wb, "Account history");
@@ -161,6 +166,7 @@ describe("backup export", () => {
       ["Morning", "Read", null, 1, "t2"],
       ["Empty", null, null, null, null],
     ]);
+    expect(tasks.map((t) => [t["Block order"], t["Block id"]])).toEqual([[0, "b1"], [0, "b1"], [1, "b2"]]);
     expect(tasks[0]).toMatchObject({ Start: "09:00", End: "11:00" });
   });
 
@@ -173,7 +179,7 @@ describe("backup export", () => {
     await a.put("dashboardLayout", { id: "layout", ...stamp, layouts: { lg: [], md: [], sm: [], xs: [] }, hidden: ["x"] });
     const now = new Date(2026, 11, 22, 9, 30);
     const wb = roundTrip(exportWorkbook(await a.snapshot(), now));
-    expect(rows(wb, "Import rules")).toEqual([{ Source: "calendar", Keyword: "standup", Target: "Work", Order: 0 }]);
+    expect(rows(wb, "Import rules")[0]).toMatchObject({ Source: "calendar", Keyword: "standup", Target: "Work", Order: 0 });
     expect(rows(wb, "Weekly tasks")[0]).toMatchObject({ Group: "Home", Task: "Clean", id: "w1" });
     const meta = Object.fromEntries(rows(wb, "_meta").map((r) => [r.Key, r.Value]));
     expect(meta.schemaVersion).toBe(1);
@@ -208,19 +214,108 @@ describe("backup export", () => {
     expect(prefs.lastBackupAt).toBe(at);
   });
 
-  it("date cells show as dates, and as date and time only when there is a time", async () => {
+  it("date cells are date-formatted, and moments are exact ISO text", async () => {
     await a.put("journal", { id: "j:2026-12-21", ...stamp, date: "2026-12-21", text: "x" });
     await createAccount(a, { name: "Bank", kind: "bank", balance: 5 });
     const wb = exportWorkbook(await a.snapshot());
     expect(wb.Sheets.Journal.A2).toMatchObject({ t: "d", z: "yyyy-mm-dd" });
-    expect(wb.Sheets["Account history"].A2).toMatchObject({ t: "d", z: "yyyy-mm-dd hh:mm" });
+    expect(wb.Sheets["Account history"].A2).toMatchObject({ t: "s" });
   });
 
-  it("dates survive the file as the same local calendar day", async () => {
-    await a.put("journal", { id: "j:2026-03-29", ...stamp, date: "2026-03-29", text: "dst" });
-    await a.put("journal", { id: "j:2026-01-01", ...stamp, date: "2026-01-01", text: "ny" });
+  it("updatedAt, When and exportedAt survive exactly, in any zone", async () => {
+    const at = "2026-12-21T08:00:00.123Z";
+    const bank = await createAccount(a, { name: "Bank", kind: "bank", balance: 5 });
+    await a.put("accountLogs", { id: "l1", ...stamp, accountId: bank.id, at, action: "updated", balance: 6, previousBalance: 5 });
+    await a.put("transactions", {
+      id: "t1", createdAt: at, updatedAt: at, date: "2026-12-21", amount: 1, type: "expense", reimbursable: false,
+      moneyCategoryId: null, accountId: bank.id, toAccountId: null, note: "", importBatchId: null, importHash: null,
+    });
+    // the two fall-back hours that a local-time cell cannot tell apart
+    await a.put("transactions", {
+      id: "t2", createdAt: at, updatedAt: "2026-11-01T08:30:00.000Z", date: "2026-11-01", amount: 1, type: "expense", reimbursable: false,
+      moneyCategoryId: null, accountId: bank.id, toAccountId: null, note: "", importBatchId: null, importHash: null,
+    });
+    await a.put("transactions", {
+      id: "t3", createdAt: at, updatedAt: "2026-11-01T09:30:00.000Z", date: "2026-11-02", amount: 1, type: "expense", reimbursable: false,
+      moneyCategoryId: null, accountId: bank.id, toAccountId: null, note: "", importBatchId: null, importHash: null,
+    });
+    const now = new Date("2026-12-22T04:05:06.789Z");
+    const wb = roundTrip(exportWorkbook(await a.snapshot(), now));
+    expect(rows(wb, "Transactions").map((r) => r.updatedAt)).toEqual([
+      "2026-11-01T08:30:00.000Z", "2026-11-01T09:30:00.000Z", at,
+    ]);
+    expect(rows(wb, "Account history").find((h) => h.Action === "updated")?.When).toBe(at);
+    expect(rows(wb, "_meta").find((r) => r.Key === "exportedAt")?.Value).toBe(now.toISOString());
+  });
+
+  it("date-only cells read back as the same day with no time", async () => {
+    // 2026-09-06 has no midnight in America/Santiago; 2026-03-29 and 2026-11-01 are DST days elsewhere
+    for (const d of ["2026-01-01", "2026-03-29", "2026-09-06", "2026-11-01", "2026-12-31"]) {
+      await a.put("journal", { id: `j:${d}`, ...stamp, date: d, text: d });
+    }
     const j = rows(roundTrip(exportWorkbook(await a.snapshot())), "Journal");
-    expect(j.map((r) => toDateStr(r.Date as Date))).toEqual(["2026-01-01", "2026-03-29"]);
-    expect((j[0].Date as Date).getTime()).toBe(parseDateStr("2026-01-01").getTime());
+    expect(j.map((r) => day(r.Date))).toEqual(["2026-01-01", "2026-03-29", "2026-09-06", "2026-11-01", "2026-12-31"]);
+  });
+
+  it("Setup carries Created; Transactions carry import hash and batch", async () => {
+    const habit = await createItem(a, "habits", { label: "Run", kind: "build", target: 1, unit: null });
+    await a.put("transactions", {
+      id: "t1", ...stamp, date: "2026-12-21", amount: 3, type: "income", reimbursable: false, moneyCategoryId: null,
+      accountId: null, toAccountId: null, note: "", importBatchId: "batch-1", importHash: "h-1",
+    });
+    const wb = roundTrip(exportWorkbook(await a.snapshot()));
+    expect(rows(wb, "Setup").find((r) => r.id === habit.id)).toMatchObject({ Type: "Habit", Created: habit.createdAt });
+    expect(rows(wb, "Transactions")[0]).toMatchObject({ "Import hash": "h-1", "Import batch": "batch-1", id: "t1" });
+    expect(header(wb, "Transactions").slice(-4)).toEqual(["Import hash", "Import batch", "id", "updatedAt"]);
+  });
+
+  it("Owed to me writes Archived after Settled", async () => {
+    const r = await lendMoney(a, { who: "Sam", reason: "x", amount: 5, date: "2026-12-10" });
+    await a.put("receivables", { ...r, archived: true });
+    const wb = roundTrip(exportWorkbook(await a.snapshot()));
+    const h = header(wb, "Owed to me");
+    expect(h[h.indexOf("Settled") + 1]).toBe("Archived");
+    expect(rows(wb, "Owed to me")[0]).toMatchObject({ Archived: "Yes", Settled: null });
+  });
+
+  it("Tasks carry block order and block id, also for an empty block; Import rules carry id", async () => {
+    await a.put("taskBlocks", { id: "b1", ...stamp, date: "2026-12-21", title: "Later", start: "09:00", end: "10:00", sortOrder: 2 });
+    await a.put("taskBlocks", { id: "b2", ...stamp, date: "2026-12-21", title: "Empty", start: "07:00", end: "08:00", sortOrder: 5 });
+    await a.put("dailyTasks", { id: "t1", ...stamp, blockId: "b1", text: "Write", done: false, sortOrder: 0 });
+    const wb = roundTrip(exportWorkbook(await a.snapshot()));
+    expect(rows(wb, "Tasks").map((t) => [t.Block, t["Block order"], t["Block id"], t.id])).toEqual([
+      ["Later", 2, "b1", "t1"],
+      ["Empty", 5, "b2", null],
+    ]);
+    const work = await category("Work");
+    const rule = await createImportRule(a, { source: "calendar", match: "standup", targetId: work.id });
+    expect(rows(roundTrip(exportWorkbook(await a.snapshot())), "Import rules")).toEqual([
+      { Source: "calendar", Keyword: "standup", Target: "Work", Order: 0, id: rule.id },
+    ]);
+  });
+
+  it("a file written in one time zone reads back unchanged in another", async () => {
+    const original = process.env.TZ;
+    const at = "2026-12-21T08:00:00.123Z";
+    await a.put("journal", { id: "j:2026-09-06", ...stamp, date: "2026-09-06", text: "x" });
+    await a.put("transactions", {
+      id: "t1", createdAt: at, updatedAt: at, date: "2026-12-21", amount: 1, type: "income", reimbursable: false,
+      moneyCategoryId: null, accountId: null, toAccountId: null, note: "", importBatchId: null, importHash: null,
+    });
+    const snapshot = await a.snapshot();
+    try {
+      process.env.TZ = "Asia/Kolkata";
+      const bytes = XLSX.write(exportWorkbook(snapshot), { type: "array", bookType: "xlsx", cellDates: true });
+      for (const tz of ["America/Los_Angeles", "America/Santiago", "Pacific/Auckland"]) {
+        process.env.TZ = tz;
+        const wb = XLSX.read(bytes, { type: "array", cellDates: true });
+        expect(rows(wb, "Transactions")[0].updatedAt, tz).toBe(at);
+        expect(day(rows(wb, "Transactions")[0].Date), tz).toBe("2026-12-21");
+        expect(day(rows(wb, "Journal")[0].Date), tz).toBe("2026-09-06");
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
   });
 });

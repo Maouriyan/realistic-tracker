@@ -31,7 +31,7 @@ export const SHEETS = [
     name: "Setup",
     columns: [
       "Type", "Label", "Color", "Kind", "Target", "Unit", "Decimals", "Monthly budget",
-      "Counts as sleep", "Archived", "Order", "id",
+      "Counts as sleep", "Archived", "Order", "Created", "id",
     ],
   },
   { name: "Accounts", columns: ["Name", "Kind", "Balance", "Archived", "Order", "id"] },
@@ -40,20 +40,20 @@ export const SHEETS = [
   { name: "Daily", columns: ["Date", "Mood", "Balance"], dynamic: "metrics" },
   {
     name: "Transactions",
-    columns: ["Date", "Type", "Amount", "Category", "Account", "To account", "Get back", "Note", "id", "updatedAt"],
+    columns: ["Date", "Type", "Amount", "Category", "Account", "To account", "Get back", "Note", "Import hash", "Import batch", "id", "updatedAt"],
   },
   {
     name: "Owed to me",
     columns: [
-      "Date", "Who", "Kind", "Reason", "Amount", "Due date", "From account", "Settled", "Expense id", "id", "updatedAt",
+      "Date", "Who", "Kind", "Reason", "Amount", "Due date", "From account", "Settled", "Archived", "Expense id", "id", "updatedAt",
     ],
   },
   { name: "Owed payments", columns: ["Date", "Owed id", "Who", "Amount", "Into account", "Note", "id"] },
   { name: "Account history", columns: ["When", "Account", "Action", "Balance", "Previous balance", "id"] },
-  { name: "Tasks", columns: ["Date", "Block", "Start", "End", "Task", "Done", "Order", "id"] },
+  { name: "Tasks", columns: ["Date", "Block", "Start", "End", "Task", "Done", "Order", "Block order", "Block id", "id"] },
   { name: "Weekly tasks", columns: ["Week start", "Group", "Task", "Done", "Order", "id", "updatedAt"] },
   { name: "Journal", columns: ["Date", "Text"] },
-  { name: "Import rules", columns: ["Source", "Keyword", "Target", "Order"] },
+  { name: "Import rules", columns: ["Source", "Keyword", "Target", "Order", "id"] },
   { name: "_meta", columns: ["Key", "Value"] },
 ] as const satisfies readonly SheetDef[];
 
@@ -67,8 +67,9 @@ export const metricHeader = (label: string, unit: string) => (unit ? `${label} (
 
 /**
  * Makes headers unique, case-insensitively, against `taken` and each other. A repeat gets " (2)", " (3)", …
- * so a habit called "Date" cannot collide with the Date column. Headers are positional: the importer
- * pairs the n-th habit/metric column with the n-th habit/metric in Setup order.
+ * so a habit called "Date" cannot collide with the Date column. Columns are matched by header text:
+ * the importer runs `habitHeaders` / `metricHeaders` over the file's own Setup rows to get the headers
+ * it expects (which covers the " (2)" case), and treats any other header as a new, unknown label.
  */
 export function uniqueHeaders(wanted: readonly string[], taken: readonly string[]): string[] {
   const seen = new Set(taken.map((h) => h.toLowerCase()));

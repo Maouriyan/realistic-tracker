@@ -2,23 +2,25 @@ import * as XLSX from "xlsx";
 import type { StorageAdapter } from "@/data/adapter";
 import { updateSettings } from "@/data/repo/setup";
 import type { Row, Snapshot } from "@/data/schema";
-import { parseDateStr, toDateStr } from "@/lib/dates";
+import { toDateStr } from "@/lib/dates";
 import {
   APP_VERSION, HALF_HOUR_COLUMNS, LABEL_JOINER, SCHEMA_VERSION, SHEETS, YES,
   habitHeaders, metricHeader, metricHeaders, type SheetName,
 } from "./layout";
 
-type Cell = string | number | Date | null;
+/** A calendar day (YYYY-MM-DD), written as an Excel date cell with no time of day and no time zone. */
+type Day = { day: string };
+type Cell = string | number | Day | null;
 type Line = Cell[];
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 // ---- cell helpers ----
 const yes = (b: boolean): Cell => (b ? YES : null);
-const dateCell = (s: string): Date => parseDateStr(s);
+const dateCell = (s: string): Day => ({ day: s });
 const dateOrNull = (s: string | null): Cell => (s ? dateCell(s) : null);
-/** A moment with a time of day; the format shown in Excel is chosen by `finish`. */
-const momentCell = (iso: string): Date => new Date(iso);
+/** A moment is exported as its stored ISO 8601 UTC string, so it survives any zone exactly. */
+const momentCell = (iso: string): string => iso;
 /** The local calendar day of a timestamp, as a date cell. */
 const dayOf = (iso: string | null): Cell => (iso ? dateCell(toDateStr(new Date(iso))) : null);
 const text = (s: string | null | undefined): Cell => (s ? s : null);
@@ -55,21 +57,21 @@ function preferences(s: Snapshot): Line[] {
 
 function setup(s: Snapshot): Line[] {
   const rows: Line[] = [];
-  // Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, id
+  // Type, Label, Color, Kind, Target, Unit, Decimals, Monthly budget, Counts as sleep, Archived, Order, Created, id
   for (const c of [...s.categories].sort(bySort)) {
-    rows.push(["Time category", c.label, c.color, null, null, null, null, null, yes(c.countsAsSleep), yes(c.archived), c.sortOrder, c.id]);
+    rows.push(["Time category", c.label, c.color, null, null, null, null, null, yes(c.countsAsSleep), yes(c.archived), c.sortOrder, c.createdAt, c.id]);
   }
   for (const h of [...s.habits].sort(bySort)) {
-    rows.push(["Habit", h.label, null, h.kind, h.target, text(h.unit), null, null, null, yes(h.archived), h.sortOrder, h.id]);
+    rows.push(["Habit", h.label, null, h.kind, h.target, text(h.unit), null, null, null, yes(h.archived), h.sortOrder, h.createdAt, h.id]);
   }
   for (const m of [...s.metrics].sort(bySort)) {
-    rows.push(["Metric", m.label, null, null, null, text(m.unit), m.decimals, null, null, yes(m.archived), m.sortOrder, m.id]);
+    rows.push(["Metric", m.label, null, null, null, text(m.unit), m.decimals, null, null, yes(m.archived), m.sortOrder, m.createdAt, m.id]);
   }
   for (const m of [...s.moneyCategories].sort(bySort)) {
-    rows.push(["Money category", m.label, m.color, m.kind, null, null, null, m.monthlyBudget, null, yes(m.archived), m.sortOrder, m.id]);
+    rows.push(["Money category", m.label, m.color, m.kind, null, null, null, m.monthlyBudget, null, yes(m.archived), m.sortOrder, m.createdAt, m.id]);
   }
   for (const g of [...s.weeklyTaskGroups].sort(bySort)) {
-    rows.push(["Weekly group", g.label, g.color, null, null, null, null, null, null, yes(g.archived), g.sortOrder, g.id]);
+    rows.push(["Weekly group", g.label, g.color, null, null, null, null, null, null, yes(g.archived), g.sortOrder, g.createdAt, g.id]);
   }
   return rows;
 }
@@ -137,7 +139,7 @@ function transactions(s: Snapshot): Line[] {
     t.moneyCategoryId ? (category.get(t.moneyCategoryId) ?? null) : null,
     t.accountId ? (account.get(t.accountId) ?? null) : null,
     t.toAccountId ? (account.get(t.toAccountId) ?? null) : null,
-    yes(t.reimbursable), text(t.note), t.id, momentCell(t.updatedAt),
+    yes(t.reimbursable), text(t.note), t.importHash, t.importBatchId, t.id, momentCell(t.updatedAt),
   ]);
 }
 
@@ -146,7 +148,7 @@ function owedToMe(s: Snapshot): Line[] {
   return [...s.receivables].sort(byDate).map((r) => [
     dateCell(r.date), r.who, r.kind, text(r.reason), r.amount, dateOrNull(r.dueDate),
     r.fromAccountId ? (account.get(r.fromAccountId) ?? null) : null,
-    dayOf(r.settledAt), r.transactionId, r.id, momentCell(r.updatedAt),
+    dayOf(r.settledAt), yes(r.archived), r.transactionId, r.id, momentCell(r.updatedAt),
   ]);
 }
 
@@ -166,7 +168,7 @@ function accountHistory(s: Snapshot): Line[] {
     .map((l) => [momentCell(l.at), account.get(l.accountId) ?? null, l.action, l.balance, l.previousBalance, l.id]);
 }
 
-/** One row per task; a block with no tasks is one row with an empty Task. Tasks without a block are dropped. */
+/** One row per task; a block with no tasks is one row with an empty Task and no task id. Tasks without a block are dropped. */
 function tasks(s: Snapshot): Line[] {
   const byBlock = new Map<string, Row<"dailyTasks">[]>();
   for (const t of s.dailyTasks) {
@@ -177,8 +179,8 @@ function tasks(s: Snapshot): Line[] {
   const blocks = [...s.taskBlocks].sort((a, b) => cmp(a.date, b.date) || cmp(a.sortOrder, b.sortOrder) || cmp(a.id, b.id));
   return blocks.flatMap((b): Line[] => {
     const own = (byBlock.get(b.id) ?? []).sort(bySort);
-    if (!own.length) return [[dateCell(b.date), b.title, b.start, b.end, null, null, null, null]];
-    return own.map((t): Line => [dateCell(b.date), b.title, b.start, b.end, text(t.text), yes(t.done), t.sortOrder, t.id]);
+    if (!own.length) return [[dateCell(b.date), b.title, b.start, b.end, null, null, null, b.sortOrder, b.id, null]];
+    return own.map((t): Line => [dateCell(b.date), b.title, b.start, b.end, text(t.text), yes(t.done), t.sortOrder, b.sortOrder, b.id, t.id]);
   });
 }
 
@@ -203,7 +205,7 @@ function importRules(s: Snapshot): Line[] {
   return [...s.importRules]
     .sort((a, b) => cmp(a.createdAt, b.createdAt) || cmp(a.id, b.id))
     .map((r, i) => [
-      r.source, r.match, (r.source === "calendar" ? category : moneyCategory).get(r.targetId) ?? null, i,
+      r.source, r.match, (r.source === "calendar" ? category : moneyCategory).get(r.targetId) ?? null, i, r.id,
     ]);
 }
 
@@ -224,15 +226,26 @@ function meta(s: Snapshot, exportedAt: Date): Line[] {
 // ---- workbook ----
 
 /**
- * Dates get a date format Excel shows sensibly; a time of day is shown only when there is one.
- * SheetJS keeps a date cell's value as the wall-clock time read as UTC, hence the UTC getters.
+ * Builds the sheet cell by cell. A day becomes a date cell holding UTC midnight of that day, so the
+ * stored wall-clock is the calendar day itself in every time zone, with no time of day.
  */
-function finish(ws: XLSX.WorkSheet): XLSX.WorkSheet {
-  for (const [addr, cell] of Object.entries(ws)) {
-    if (addr.startsWith("!") || cell.t !== "d") continue;
-    const d = cell.v as Date;
-    cell.z = d.getUTCHours() || d.getUTCMinutes() || d.getUTCSeconds() ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd";
-  }
+function sheetOf(lines: Line[]): XLSX.WorkSheet {
+  const ws: XLSX.WorkSheet = {};
+  let lastCol = 0;
+  lines.forEach((line, r) =>
+    line.forEach((cell, c) => {
+      lastCol = Math.max(lastCol, c);
+      if (cell === null) return;
+      const addr = XLSX.utils.encode_cell({ r, c });
+      if (typeof cell === "string") ws[addr] = { t: "s", v: cell };
+      else if (typeof cell === "number") ws[addr] = { t: "n", v: cell };
+      else {
+        const [y, m, d] = cell.day.split("-").map(Number);
+        ws[addr] = { t: "d", v: new Date(Date.UTC(y, m - 1, d)), z: "yyyy-mm-dd" };
+      }
+    }),
+  );
+  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lines.length - 1, c: lastCol } });
   return ws;
 }
 
@@ -260,8 +273,7 @@ export function exportWorkbook(snapshot: Snapshot, now: Date = new Date()): XLSX
   const wb = XLSX.utils.book_new();
   for (const sheet of SHEETS) {
     const { header = sheet.columns, rows } = data[sheet.name];
-    const ws = XLSX.utils.aoa_to_sheet([[...header], ...rows], { cellDates: true });
-    XLSX.utils.book_append_sheet(wb, finish(ws), sheet.name);
+    XLSX.utils.book_append_sheet(wb, sheetOf([[...header], ...rows]), sheet.name);
   }
   return wb;
 }
