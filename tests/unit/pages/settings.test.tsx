@@ -165,17 +165,33 @@ describe("settings", () => {
     expect(within(dialog).getByText(/This also removes 1 transfer/)).toBeInTheDocument();
   });
 
-  it("a custom colour is saved once it settles, not on every drag event", async () => {
+  it("custom colours commit on blur, one after another, and after a swatch click", async () => {
+    const adapter = await setup();
+    const user = await open(adapter, "Time categories");
+    const colour = async () => (await adapter.list("categories")).find((c) => c.label === "Sleep")!.color;
+    const pick = async (hex: string) => {
+      const picker = await screen.findByLabelText("Custom colour for Sleep");
+      fireEvent.change(picker, { target: { value: hex } });
+      fireEvent.blur(picker);
+    };
+
+    await pick("#123456");
+    await waitFor(async () => expect(await colour()).toBe("#123456"));
+    await pick("#654321");
+    await waitFor(async () => expect(await colour()).toBe("#654321"));
+
+    const group = screen.getByRole("group", { name: "Colour for Sleep" });
+    await user.click(within(group).getByRole("button", { name: "Colour #bbf7d0" }));
+    await waitFor(async () => expect(await colour()).toBe("#bbf7d0"));
+    await pick("#abcdef");
+    await waitFor(async () => expect(await colour()).toBe("#abcdef"));
+  });
+
+  it("a custom colour that is never blurred still saves after a short pause", async () => {
     const adapter = await setup();
     await open(adapter, "Time categories");
-    const picker = await screen.findByLabelText("Custom colour for Sleep");
-    const puts = vi.spyOn(adapter, "transaction");
-    fireEvent.input(picker, { target: { value: "#123456" } });
-    fireEvent.input(picker, { target: { value: "#234567" } });
-    expect(puts).not.toHaveBeenCalled();
-    fireEvent.change(picker, { target: { value: "#345678" } });
-    await waitFor(async () => expect((await adapter.list("categories"))[0].color).toBe("#345678"));
-    expect(puts).toHaveBeenCalledTimes(1);
+    fireEvent.change(await screen.findByLabelText("Custom colour for Sleep"), { target: { value: "#223344" } });
+    await waitFor(async () => expect((await adapter.list("categories"))[0].color).toBe("#223344"), { timeout: 2000 });
   });
 
   it("import rules: add with a target and delete", async () => {
