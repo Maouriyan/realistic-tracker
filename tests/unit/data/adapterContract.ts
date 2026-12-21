@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { ValidationError, type StorageAdapter } from "@/data/adapter";
-import { emptySnapshot, type Row } from "@/data/schema";
+import { TABLES, emptySnapshot, type Row } from "@/data/schema";
 
 const TS = "2026-01-01T00:00:00.000Z";
 
@@ -13,6 +13,11 @@ const habit = (id: string, kind: "build" | "avoid" = "build"): Row<"habits"> => 
 const mood = (date: string, score = 3): Row<"moods"> => ({
   id: `mood:${date}`, date, score, createdAt: TS, updatedAt: TS,
 });
+const txn = (id: string, date: string): Row<"transactions"> => ({
+  id, date, amount: 5, type: "expense", reimbursable: false, moneyCategoryId: null, accountId: null,
+  toAccountId: null, note: "", importBatchId: null, importHash: null, createdAt: TS, updatedAt: TS,
+});
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 export function runAdapterContract(make: () => Promise<StorageAdapter>) {
   async function fresh() {
@@ -217,6 +222,132 @@ export function runAdapterContract(make: () => Promise<StorageAdapter>) {
       await a.putMany("habits", [habit("h1"), habit("h2")]);
       expect(listener).toHaveBeenCalledTimes(2);
       expect(listener).toHaveBeenLastCalledWith(["habits"]);
+    });
+
+    it("transaction awaiting nested async helpers between reads and writes commits", async () => {
+      const a = await fresh();
+      await a.put("categories", category("c0"));
+      const listener = vi.fn();
+      a.subscribe(listener);
+      const addHabitPerCategory = async (tx: StorageAdapter) => {
+        const n = (await tx.list("categories")).length;
+        await tx.put("habits", habit(`h${n}`));
+      };
+      await a.transaction(["categories", "habits"], async (tx) => {
+        const before = await tx.list("categories");
+        await tick();
+        await tx.put("categories", category(`c${before.length}`));
+        await addHabitPerCategory(tx);
+      });
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["c0", "c1"]);
+      expect((await a.list("habits")).map((h) => h.id)).toEqual(["h2"]);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect([...listener.mock.calls[0][0]].sort()).toEqual(["categories", "habits"]);
+    });
+
+    it("reads inside a transaction see its own pending writes", async () => {
+      const a = await fresh();
+      await a.putMany("moods", [mood("2026-01-01", 2), mood("2026-01-02", 3), mood("2026-01-05", 4)]);
+      await a.putMany("habits", [habit("h1", "build"), habit("h3", "build")]);
+      await a.putMany("transactions", [txn("t1", "2026-01-02"), txn("t2", "2026-01-03")]);
+      await a.transaction(["moods", "habits", "transactions"], async (tx) => {
+        await tx.put("moods", mood("2026-01-03", 4)); // new, inside the range
+        await tx.put("moods", mood("2026-01-02", 4)); // changed, inside the range
+        await tx.delete("moods", "mood:2026-01-01");
+        await tx.put("habits", habit("h2", "build"));
+        await tx.put("habits", habit("h1", "avoid"));
+        await tx.deleteMany("habits", ["h3"]);
+        await tx.put("transactions", txn("t1", "2026-02-01")); // moved out of January
+        await tx.put("transactions", txn("t0", "2026-01-31")); // new, last day of January
+
+        expect(await tx.get("moods", "mood:2026-01-03")).toEqual(mood("2026-01-03", 4));
+        expect((await tx.get("moods", "mood:2026-01-02"))?.score).toBe(4);
+        expect(await tx.get("moods", "mood:2026-01-01")).toBeUndefined();
+        const jan1to4 = await tx.list("moods", { range: { field: "date", from: "2026-01-01", to: "2026-01-04" } });
+        expect(jan1to4.map((m) => m.date)).toEqual(["2026-01-02", "2026-01-03"]);
+        const fours = await tx.list("moods", {
+          eq: { score: 4 },
+          range: { field: "date", from: "2026-01-01", to: "2026-01-05" },
+        });
+        expect(fours.map((m) => m.date)).toEqual(["2026-01-02", "2026-01-03", "2026-01-05"]);
+        expect((await tx.list("habits", { eq: { kind: "build" } })).map((h) => h.id)).toEqual(["h2"]);
+        expect((await tx.list("habits")).map((h) => h.id)).toEqual(["h1", "h2"]);
+        const jan = await tx.list("transactions", { range: { field: "date", from: "2026-01-01", to: "2026-01-31" } });
+        expect(jan.map((t) => t.id)).toEqual(["t2", "t0"]);
+      });
+      expect((await a.list("moods")).map((m) => [m.date, m.score])).toEqual([
+        ["2026-01-02", 4], ["2026-01-03", 4], ["2026-01-05", 4],
+      ]);
+      expect((await a.list("habits")).map((h) => [h.id, h.kind])).toEqual([["h1", "avoid"], ["h2", "build"]]);
+    });
+
+    it("a top-level put issued during a running transaction applies after it", async () => {
+      const a = await fresh();
+      await a.put("categories", category("c1", "Before"));
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let readDone!: () => void;
+      const hasRead = new Promise<void>((r) => (readDone = r));
+      const order: string[] = [];
+
+      const running = a
+        .transaction(["categories"], async (tx) => {
+          const old = (await tx.get("categories", "c1"))!;
+          readDone();
+          await gate;
+          await tx.put("categories", { ...old, label: `${old.label} (tx)` });
+        })
+        .then(() => order.push("tx"));
+      await hasRead;
+      const plain = a.put("categories", category("c1", "Plain")).then(() => order.push("put"));
+      await tick();
+      expect((await a.get("categories", "c1"))?.label).toBe("Before");
+      release();
+      await Promise.all([running, plain]);
+
+      expect(order).toEqual(["tx", "put"]);
+      expect((await a.get("categories", "c1"))?.label).toBe("Plain");
+    });
+
+    it("transaction failure after several awaits writes nothing and notifies nothing", async () => {
+      const a = await fresh();
+      await a.put("categories", category("keep"));
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await expect(
+        a.transaction(["categories", "habits"], async (tx) => {
+          await tx.put("categories", category("c1"));
+          await tick();
+          await tx.delete("categories", "keep");
+          await tx.list("habits");
+          await tick();
+          await tx.put("habits", habit("h1"));
+          throw new Error("late boom");
+        }),
+      ).rejects.toThrow("late boom");
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["keep"]);
+      expect(await a.list("habits")).toEqual([]);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("replaceAll inside a transaction clears and refills along with the other writes", async () => {
+      const a = await fresh();
+      await a.putMany("habits", [habit("old1"), habit("old2")]);
+      const snap = emptySnapshot();
+      snap.habits = [habit("new")];
+      const listener = vi.fn();
+      a.subscribe(listener);
+      await a.transaction([...TABLES], async (tx) => {
+        await tx.replaceAll(snap);
+        await tick();
+        await tx.put("categories", category("c1"));
+        expect((await tx.list("habits")).map((h) => h.id)).toEqual(["new"]);
+        expect(await tx.get("habits", "old1")).toBeUndefined();
+        expect((await tx.snapshot()).categories.map((c) => c.id)).toEqual(["c1"]);
+      });
+      expect((await a.list("habits")).map((h) => h.id)).toEqual(["new"]);
+      expect((await a.list("categories")).map((c) => c.id)).toEqual(["c1"]);
+      expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("unsubscribe stops notifications", async () => {

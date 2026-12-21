@@ -61,64 +61,85 @@ function probeIndexedDB(probeName: string): Promise<void> {
   });
 }
 
-interface Hub {
-  listeners: Set<(changed: TableName[]) => void>;
+const WRITE_LOCK = "realistic-tracker:write";
+const DEFAULT_TRANSACTION_TIMEOUT_MS = 10_000;
+
+/** Marks an id the transaction deleted. */
+const DELETED = Symbol("deleted");
+
+/** A running transaction's own writes, held in memory until its callback resolves. */
+interface Overlay {
+  tables: Set<TableName>;
+  /** Final pending value per id, per table: a parsed row, or DELETED. */
+  rows: Map<TableName, Map<string, unknown>>;
+  /** Tables emptied by replaceAll inside the transaction; committed rows there are ignored. */
+  cleared: Set<TableName>;
+  /** False once the transaction has finished (committed, failed or timed out). */
+  open: boolean;
 }
 
-class DexieAdapter implements StorageAdapter {
-  private opening: Promise<void> | null = null;
+/** Runs `op` holding the cross-tab write lock when the browser has Web Locks; otherwise just runs it. */
+function withWriteLock<R>(op: () => Promise<R>): Promise<R> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks || typeof locks.request !== "function") return op();
+  return locks.request(WRITE_LOCK, op) as Promise<R>;
+}
 
-  constructor(
-    private readonly db: Dexie,
-    private readonly dbName: string,
-    private readonly hub: Hub,
-    private readonly pending: Set<TableName> | null = null,
-  ) {}
+export interface DexieAdapterOptions {
+  /** How long a transaction callback may run before it is abandoned and nothing is written. */
+  transactionTimeoutMs?: number;
+}
 
-  private table<T extends TableName>(t: T): Table<Row<T>, string> {
-    return this.db.table(t) as Table<Row<T>, string>;
-  }
+/**
+ * IndexedDB-backed adapter.
+ *
+ * Transactions are buffered: the callback gets a tx-scoped adapter whose writes are validated
+ * at once but held in memory, and whose reads see committed data merged with those pending
+ * writes. Nothing touches IndexedDB until the callback resolves; then every write goes in one
+ * Dexie `rw` transaction. This keeps IndexedDB's auto-commit away from the callback, so it may
+ * await anything (nested helpers, timers) without a PrematureCommitError.
+ *
+ * Isolation (single-user app): writes and transactions on one adapter run one at a time through
+ * an in-tab queue and, where `navigator.locks` exists, under one cross-tab lock held for the
+ * whole read-modify-write and commit. A transaction therefore reads committed data plus its own
+ * writes, and no other writer can commit in between. Plain reads outside a transaction are not
+ * queued and see committed data. Without Web Locks, two tabs' writes can interleave.
+ *
+ * Inside a transaction callback use only the tx adapter. A write through the outer adapter
+ * queues behind the running transaction; if the callback awaits it, the transaction times out
+ * (`transactionTimeoutMs`), is abandoned with nothing written, and the queued write then runs.
+ */
+export function createDexieAdapter(
+  dbName = "realistic-tracker",
+  options: DexieAdapterOptions = {},
+): StorageAdapter {
+  const db = new Dexie(dbName);
+  db.version(1).stores(stores());
+  const timeoutMs = options.transactionTimeoutMs ?? DEFAULT_TRANSACTION_TIMEOUT_MS;
+  const listeners = new Set<(changed: TableName[]) => void>();
+  let opening: Promise<void> | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
 
-  private emit(tables: TableName[]) {
+  const table = <T extends TableName>(t: T) => db.table(t) as Table<Row<T>, string>;
+
+  const emit = (tables: TableName[]) => {
     const changed = [...new Set(tables)];
     if (changed.length === 0) return;
-    for (const l of [...this.hub.listeners]) {
+    for (const l of [...listeners]) {
       try {
         l(changed);
       } catch {
         /* a failing subscriber must not break writes */
       }
     }
-  }
+  };
 
-  /** Inside a transaction, record; at top level, notify now (the write has committed). */
-  private touched(tables: TableName[]) {
-    if (this.pending) tables.forEach((t) => this.pending!.add(t));
-    else this.emit(tables);
-  }
-
-  open(): Promise<void> {
-    if (!this.opening) {
-      this.opening = (async () => {
-        await probeIndexedDB(`${this.dbName}__probe`);
-        try {
-          await this.db.open();
-        } catch (cause) {
-          throw new StorageUnavailableError(UNAVAILABLE, { cause });
-        }
-      })();
-      this.opening.catch(() => {
-        this.opening = null; // allow a retry after a failure
-      });
-    }
-    return this.opening;
-  }
-
-  async list<T extends TableName>(table: T, filter?: Filter<T>): Promise<Row<T>[]> {
-    const t = this.table(table);
+  /** Committed rows, narrowed by the range index when there is one, then filtered and ordered. */
+  async function readList<T extends TableName>(name: T, filter?: Filter<T>): Promise<Row<T>[]> {
+    const t = table(name);
     const range = filter?.range;
     let rows: Row<T>[];
-    if (range && ((INDEXES[table] ?? []) as string[]).includes(range.field)) {
+    if (range && ((INDEXES[name] ?? []) as string[]).includes(range.field)) {
       rows = await t.where(range.field).between(range.from, range.to, true, true).toArray();
     } else {
       rows = await t.toArray();
@@ -126,93 +147,197 @@ class DexieAdapter implements StorageAdapter {
     return applyFilter(rows, filter);
   }
 
-  get<T extends TableName>(table: T, id: string): Promise<Row<T> | undefined> {
-    return this.table(table).get(id);
+  /** One writer at a time: in this tab via the queue, across tabs via the write lock. */
+  function exclusive<R>(op: () => Promise<R>): Promise<R> {
+    const run = queue.then(() => withWriteLock(op));
+    queue = run.catch(() => undefined);
+    return run;
   }
 
-  async put<T extends TableName>(table: T, row: Row<T>): Promise<void> {
-    const v = validateRow(table, row);
-    await this.table(table).put(v);
-    this.touched([table]);
+  function withTimeLimit<R>(work: Promise<R>): Promise<R> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `A transaction ran longer than ${timeoutMs} ms and was abandoned; nothing was saved. ` +
+                "Use the transaction's adapter inside transaction() — a write through the outer adapter waits for the transaction to finish.",
+            ),
+          ),
+        timeoutMs,
+      );
+    });
+    return Promise.race([work, limit]).finally(() => clearTimeout(timer));
   }
 
-  async putMany<T extends TableName>(table: T, rows: Row<T>[]): Promise<void> {
-    const parsed = rows.map((r) => validateRow(table, r));
-    if (parsed.length === 0) return;
-    await this.table(table).bulkPut(parsed);
-    this.touched([table]);
+  /** Writes the overlay in one IndexedDB transaction; returns the tables it changed. */
+  async function commit(o: Overlay): Promise<TableName[]> {
+    const changed = TABLES.filter((t) => o.cleared.has(t) || (o.rows.get(t)?.size ?? 0) > 0);
+    if (changed.length === 0) return [];
+    await db.transaction("rw", changed.map((t) => db.table(t)), async () => {
+      for (const t of changed) {
+        const store = db.table(t) as Table<unknown, string>;
+        const puts: unknown[] = [];
+        const deletes: string[] = [];
+        for (const [id, v] of o.rows.get(t) ?? []) {
+          if (v === DELETED) deletes.push(id);
+          else puts.push(v);
+        }
+        if (o.cleared.has(t)) await store.clear();
+        if (deletes.length) await store.bulkDelete(deletes);
+        if (puts.length) await store.bulkPut(puts);
+      }
+    });
+    return changed;
   }
 
-  async delete(table: TableName, id: string): Promise<void> {
-    await (this.db.table(table) as Table<unknown, string>).delete(id);
-    this.touched([table]);
-  }
-
-  async deleteMany(table: TableName, ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    await (this.db.table(table) as Table<unknown, string>).bulkDelete(ids);
-    this.touched([table]);
-  }
-
-  async snapshot(): Promise<Snapshot> {
-    const tables = TABLES.map((t) => this.db.table(t));
-    const run = async () => {
-      const snap = emptySnapshot() as Record<TableName, unknown[]>;
-      for (const t of TABLES) snap[t] = await this.table(t).orderBy("id").toArray();
-      return snap as unknown as Snapshot;
-    };
-    return this.pending ? run() : this.db.transaction("r", tables, run);
-  }
-
-  async replaceAll(snapshot: Snapshot): Promise<void> {
-    const valid = validateSnapshot(snapshot);
-    const run = async () => {
-      for (const t of TABLES) {
-        await this.table(t).clear();
-        await this.table(t).bulkPut(valid[t] as never[]);
+  function txAdapter(o: Overlay): StorageAdapter {
+    /** Like the memory adapter, a transaction may only touch the tables it declared. */
+    const guard = (...tables: TableName[]) => {
+      if (!o.open) throw new Error("This transaction has already finished");
+      for (const t of tables) {
+        if (!o.tables.has(t)) throw new Error(`Table ${t} is not part of this transaction`);
       }
     };
-    if (this.pending) await run();
-    else await this.db.transaction("rw", TABLES.map((t) => this.db.table(t)), run);
-    this.touched([...TABLES]);
+    const pendingIn = (t: TableName) => {
+      let m = o.rows.get(t);
+      if (!m) o.rows.set(t, (m = new Map()));
+      return m;
+    };
+
+    const list = async <T extends TableName>(name: T, filter?: Filter<T>): Promise<Row<T>[]> => {
+      guard(name);
+      const committed = o.cleared.has(name) ? [] : await readList(name, filter);
+      const merged = new Map<string, Row<T>>(committed.map((r) => [r.id, r]));
+      for (const [id, v] of o.rows.get(name) ?? []) {
+        merged.delete(id);
+        if (v !== DELETED) merged.set(id, structuredClone(v) as Row<T>);
+      }
+      return applyFilter([...merged.values()], filter);
+    };
+
+    const tx: StorageAdapter = {
+      async open() {},
+      list,
+      async get<T extends TableName>(name: T, id: string) {
+        guard(name);
+        const pending = o.rows.get(name);
+        if (pending?.has(id)) {
+          const v = pending.get(id);
+          return v === DELETED ? undefined : (structuredClone(v) as Row<T>);
+        }
+        return o.cleared.has(name) ? undefined : table(name).get(id);
+      },
+      async put(name, row) {
+        guard(name);
+        const v = validateRow(name, row);
+        pendingIn(name).set(v.id, v);
+      },
+      async putMany(name, rows) {
+        guard(name);
+        const parsed = rows.map((r) => validateRow(name, r));
+        for (const v of parsed) pendingIn(name).set(v.id, v);
+      },
+      async delete(name, id) {
+        guard(name);
+        pendingIn(name).set(id, DELETED);
+      },
+      async deleteMany(name, ids) {
+        guard(name);
+        for (const id of ids) pendingIn(name).set(id, DELETED);
+      },
+      async snapshot() {
+        guard(...TABLES);
+        const snap = emptySnapshot() as Record<TableName, unknown[]>;
+        for (const t of TABLES) snap[t] = await list(t);
+        return snap as unknown as Snapshot;
+      },
+      async replaceAll(snapshot) {
+        guard(...TABLES);
+        const valid = validateSnapshot(snapshot);
+        for (const t of TABLES) {
+          o.cleared.add(t);
+          o.rows.set(t, new Map((valid[t] as { id: string }[]).map((r) => [r.id, r])));
+        }
+      },
+      // Nested: same overlay, committed with the outer transaction.
+      transaction: (_tables, fn) => fn(tx),
+      subscribe: (listener) => adapter.subscribe(listener),
+      requestPersistence: () => adapter.requestPersistence(),
+    };
+    return tx;
   }
 
-  transaction<R>(tables: TableName[], fn: (tx: StorageAdapter) => Promise<R>): Promise<R> {
-    // Nested: run on the same tx, via a Dexie promise so the transaction zone survives.
-    if (this.pending) return Dexie.Promise.resolve().then(() => fn(this)) as Promise<R>;
-    return this.runTransaction(tables, fn);
+  function runTransaction<R>(tables: TableName[], fn: (tx: StorageAdapter) => Promise<R>): Promise<R> {
+    return exclusive(async () => {
+      const o: Overlay = { tables: new Set(tables), rows: new Map(), cleared: new Set(), open: true };
+      let result: R;
+      try {
+        result = await withTimeLimit((async () => fn(txAdapter(o)))());
+      } finally {
+        o.open = false;
+      }
+      emit(await commit(o));
+      return result;
+    });
   }
 
-  private async runTransaction<R>(tables: TableName[], fn: (tx: StorageAdapter) => Promise<R>): Promise<R> {
-    const pending = new Set<TableName>();
-    const txAdapter = new DexieAdapter(this.db, this.dbName, this.hub, pending);
-    const result = await this.db.transaction(
-      "rw",
-      [...new Set(tables)].map((t) => this.db.table(t)),
-      () => fn(txAdapter),
-    );
-    this.emit([...pending]);
-    return result;
-  }
+  const adapter: StorageAdapter = {
+    open(): Promise<void> {
+      if (!opening) {
+        opening = (async () => {
+          await probeIndexedDB(`${dbName}__probe`);
+          try {
+            await db.open();
+          } catch (cause) {
+            throw new StorageUnavailableError(UNAVAILABLE, { cause });
+          }
+        })();
+        opening.catch(() => {
+          opening = null; // allow a retry after a failure
+        });
+      }
+      return opening;
+    },
 
-  subscribe(listener: (changed: TableName[]) => void): () => void {
-    this.hub.listeners.add(listener);
-    return () => void this.hub.listeners.delete(listener);
-  }
+    list: readList,
 
-  async requestPersistence(): Promise<boolean> {
-    try {
-      const storage = typeof navigator === "undefined" ? undefined : navigator.storage;
-      if (!storage || typeof storage.persist !== "function") return false;
-      return (await storage.persist()) === true;
-    } catch {
-      return false;
-    }
-  }
-}
+    get<T extends TableName>(name: T, id: string): Promise<Row<T> | undefined> {
+      return table(name).get(id);
+    },
 
-export function createDexieAdapter(dbName = "realistic-tracker"): StorageAdapter {
-  const db = new Dexie(dbName);
-  db.version(1).stores(stores());
-  return new DexieAdapter(db, dbName, { listeners: new Set() });
+    put: (name, row) => runTransaction([name], (tx) => tx.put(name, row)),
+    putMany: (name, rows) => runTransaction([name], (tx) => tx.putMany(name, rows)),
+    delete: (name, id) => runTransaction([name], (tx) => tx.delete(name, id)),
+    deleteMany: (name, ids) => runTransaction([name], (tx) => tx.deleteMany(name, ids)),
+
+    async snapshot(): Promise<Snapshot> {
+      return db.transaction("r", TABLES.map((t) => db.table(t)), async () => {
+        const snap = emptySnapshot() as Record<TableName, unknown[]>;
+        for (const t of TABLES) snap[t] = await table(t).orderBy("id").toArray();
+        return snap as unknown as Snapshot;
+      });
+    },
+
+    replaceAll: (snapshot) => runTransaction([...TABLES], (tx) => tx.replaceAll(snapshot)),
+
+    transaction: runTransaction,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+
+    async requestPersistence(): Promise<boolean> {
+      try {
+        const storage = typeof navigator === "undefined" ? undefined : navigator.storage;
+        if (!storage || typeof storage.persist !== "function") return false;
+        return (await storage.persist()) === true;
+      } catch {
+        return false;
+      }
+    },
+  };
+  return adapter;
 }
