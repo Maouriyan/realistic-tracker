@@ -16,6 +16,13 @@ test("fresh context lands on welcome, finishes onboarding, and stays on the dash
   await expect(page).toHaveURL(/#\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
+  // seeded data is really there: Student categories exist in storage
+  const cats = await page.evaluate(async () => {
+    const rt = (window as unknown as { __rt: { adapter: { list(t: string): Promise<{ label: string }[]> } } }).__rt;
+    return (await rt.adapter.list("categories")).map((c) => c.label);
+  });
+  expect(cats).toContain("Study");
+
   await page.reload();
   await expect(page).toHaveURL(/#\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();

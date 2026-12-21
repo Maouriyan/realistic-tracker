@@ -31,6 +31,7 @@ describe("onboarding", () => {
     const labels = (await adapter.list("categories")).map((c) => c.label).sort();
     expect(labels).toEqual(STARTER_SETS.student.categories.map((c) => c.label).sort());
     expect(labels).toContain("Study");
+    expect((await adapter.list("habits")).map((h) => h.label)).toContain("Drink water");
   });
 
   it("Back returns to the previous step and keeps the choice", async () => {
@@ -40,5 +41,6 @@ describe("onboarding", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(screen.getByRole("radio", { name: /Parent/ })).toBeChecked());
+    expect(screen.getByRole("radio", { name: /Working professional/ })).not.toBeChecked();
   });
 });

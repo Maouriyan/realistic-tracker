@@ -82,7 +82,7 @@ export const STARTER_SETS: Record<StarterSetKey, StarterSet> = {
   ),
   blank: {
     name: "Blank",
-    description: "Just Sleep and weight. Add everything else yourself.",
+    description: "Sleep, weight, money categories and a Tasks group. Add everything else yourself.",
     categories: [{ label: "Sleep", countsAsSleep: true }],
     habits: [],
     metrics: [METRICS[0]],
