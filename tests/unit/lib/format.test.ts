@@ -50,6 +50,7 @@ describe("format", () => {
     expect(f.date("2026-12-21", "long")).toBe("December 21, 2026");
     expect(f.weekday("2026-12-21")).toBe("Monday");
     expect(f.monthYear("2026-12-21")).toBe("December 2026");
+    expect(f.monthShort("2026-12-21")).toBe("Dec");
   });
 });
 
