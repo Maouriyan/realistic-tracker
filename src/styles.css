@@ -139,3 +139,15 @@
     color: var(--color-foreground);
   }
 }
+
+/* Dashboard cards: the hide button appears on hover or focus where there is a mouse; on touch it always shows. */
+@media (hover: hover) {
+  .widget-hide {
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .group:hover .widget-hide,
+  .widget-hide:focus-visible {
+    opacity: 1;
+  }
+}

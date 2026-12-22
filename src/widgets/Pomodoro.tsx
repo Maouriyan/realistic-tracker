@@ -79,30 +79,38 @@ export function Pomodoro() {
   };
   const pause = () => setTimer({ mode: timer.mode, endsAt: null, remaining: Math.max(0, (timer.endsAt ?? 0) - Date.now()) });
 
+  const total = LENGTH_MS[timer.mode];
+  const pct = Math.round(((total - left) / total) * 100);
+
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">{LABEL[timer.mode]}</p>
-      <p role="timer" aria-label="Time left" className="text-4xl font-semibold tabular-nums">{mmss(left)}</p>
-      <div className="flex flex-wrap justify-center gap-1">
+    <div className="flex h-full flex-col items-center justify-center gap-3 @sm:flex-row @sm:gap-6">
+      <div className="text-center @sm:min-w-36">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">{LABEL[timer.mode]}</p>
+        <p role="timer" aria-label="Time left" className="text-5xl font-semibold leading-tight tracking-tight tabular-nums">{mmss(left)}</p>
+        <div className="mx-auto mt-1 h-1 w-24 overflow-hidden rounded-full bg-primary/15" aria-hidden>
+          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-1.5 @sm:justify-start">
         {running ? (
-          <Button size="sm" className="h-10" aria-label="Pause" onClick={pause}><Pause /> Pause</Button>
+          <Button size="sm" className="h-10 px-4" aria-label="Pause" onClick={pause}><Pause /> Pause</Button>
         ) : (
-          <Button size="sm" className="h-10" aria-label="Start" onClick={start}><Play /> Start</Button>
+          <Button size="sm" className="h-10 px-4" aria-label="Start" onClick={start}><Play /> Start</Button>
         )}
-        <Button size="sm" variant="outline" className="h-10" aria-label="Stop" onClick={() => setTimer(idle(timer.mode))}>
-          <Square /> Stop
+        <Button size="icon" variant="outline" className="h-10 w-10" aria-label="Stop" title="Stop" onClick={() => setTimer(idle(timer.mode))}>
+          <Square />
         </Button>
-        <Button size="sm" variant="outline" className="h-10" aria-label="Reset" onClick={() => setTimer(idle("work"))}>
-          <RotateCcw /> Reset
-        </Button>
-        <Button size="sm" variant="ghost" className="h-10" aria-label={`Switch to ${other(timer.mode)}`} onClick={() => setTimer(idle(other(timer.mode)))}>
-          Switch to {other(timer.mode)}
+        <Button size="icon" variant="outline" className="h-10 w-10" aria-label="Reset" title="Reset" onClick={() => setTimer(idle("work"))}>
+          <RotateCcw />
         </Button>
         <Button
           size="icon" variant="ghost" className="h-10 w-10" aria-pressed={chimeOn}
-          aria-label={chimeOn ? "Chime on" : "Chime off"} onClick={() => setChimeOn((v) => !v)}
+          aria-label={chimeOn ? "Chime on" : "Chime off"} title={chimeOn ? "Chime on" : "Chime off"} onClick={() => setChimeOn((v) => !v)}
         >
           {chimeOn ? <Volume2 /> : <VolumeX />}
+        </Button>
+        <Button size="sm" variant="ghost" className="h-10 basis-full @sm:basis-auto" aria-label={`Switch to ${other(timer.mode)}`} onClick={() => setTimer(idle(other(timer.mode)))}>
+          Switch to {other(timer.mode)}
         </Button>
       </div>
     </div>

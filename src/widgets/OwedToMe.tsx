@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { HandCoins } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,25 +30,36 @@ export function OwedToMe() {
   const rows = sortOpen(open).slice(0, SHOWN);
 
   return (
-    <div className="space-y-2">
-      <p className="text-base font-semibold tabular-nums">Total owed to you: {fmt.money(totalOutstanding(open))}</p>
-      <ul className="space-y-2">
+    <div className="space-y-3">
+      <div>
+        <p className="text-2xl font-semibold tracking-tight tabular-nums">{fmt.money(totalOutstanding(open))}</p>
+        <p className="text-xs text-muted-foreground">Total owed to you · {open.length} open</p>
+      </div>
+      <ul className="space-y-1.5">
         {rows.map((e) => {
           const who = e.receivable.who.trim();
           const overdue = e.status === "overdue";
           return (
             <li
               key={e.receivable.id} aria-label={`${who} owes you`}
-              className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border p-2 text-sm ${overdue ? "border-destructive bg-destructive/5" : ""}`}
+              className={`flex items-center gap-2 rounded-lg border py-1.5 pl-3 pr-1 text-sm ${overdue ? "border-destructive/60 bg-destructive/5" : "bg-background/60"}`}
             >
-              <span className="font-medium">{who}</span>
-              {overdue && <Badge variant="destructive">Overdue</Badge>}
-              <span className="tabular-nums">{fmt.money(e.outstanding)}</span>
-              <span className="text-xs text-muted-foreground">
-                {e.receivable.dueDate ? `Due ${fmt.date(e.receivable.dueDate, "short")}` : fmt.date(e.receivable.date, "short")}
-              </span>
-              <Button size="sm" variant="outline" className="ml-auto h-10" aria-label={`Record payment from ${who}`} onClick={() => setPaying(e)}>
-                Record payment
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5">
+                  <span className="truncate font-medium">{who}</span>
+                  {overdue && <Badge variant="destructive">Overdue</Badge>}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {e.receivable.dueDate ? `Due ${fmt.date(e.receivable.dueDate, "short")}` : fmt.date(e.receivable.date, "short")}
+                  {e.receivable.reason ? ` · ${e.receivable.reason}` : ""}
+                </p>
+              </div>
+              <span className="font-medium tabular-nums">{fmt.money(e.outstanding)}</span>
+              <Button
+                size="icon" variant="ghost" className="h-9 w-9 shrink-0 text-primary"
+                aria-label={`Record payment from ${who}`} title="Record payment" onClick={() => setPaying(e)}
+              >
+                <HandCoins />
               </Button>
             </li>
           );

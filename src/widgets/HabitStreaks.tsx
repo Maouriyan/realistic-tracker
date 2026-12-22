@@ -1,3 +1,4 @@
+import { Flame, Moon } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useFormatters, useRows } from "@/data/hooks";
 import { streaks } from "@/domain/habits";
@@ -34,20 +35,24 @@ export function HabitStreaks() {
   const minutes = sleepMinutes(today, [...slotsBefore, ...slotsToday], sleepIds);
 
   return (
-    <div className="space-y-2">
+    <div className="flex h-full flex-col gap-2">
       {ranked.length === 0 ? (
         <EmptyState>No habits yet. Add habits in Settings to see your streaks.</EmptyState>
       ) : (
-        <ul className="space-y-1 text-sm">
+        <ul className="divide-y text-sm">
           {ranked.map(({ habit, current }) => (
-            <li key={habit.id} className="flex justify-between gap-2">
+            <li key={habit.id} className="flex items-center justify-between gap-2 py-1.5">
               <span className="truncate">{habit.label}</span>
-              <span className="tabular-nums text-muted-foreground">{fmt.number(current, 0)} {current === 1 ? "day" : "days"}</span>
+              <span className={`flex shrink-0 items-center gap-1 tabular-nums ${current > 0 ? "text-foreground" : "text-muted-foreground"}`}>
+                <Flame aria-hidden className={`h-3.5 w-3.5 ${current > 0 ? "text-orange-500" : "opacity-40"}`} />
+                <span>{fmt.number(current, 0)} {current === 1 ? "day" : "days"}</span>
+              </span>
             </li>
           ))}
         </ul>
       )}
-      <p className="border-t pt-2 text-sm text-muted-foreground">
+      <p className="mt-auto flex items-center gap-1.5 border-t pt-2 text-sm text-muted-foreground">
+        <Moon aria-hidden className="h-3.5 w-3.5" />
         Sleep last night: {minutes > 0 ? formatDuration(minutes) : "not logged"}
       </p>
     </div>

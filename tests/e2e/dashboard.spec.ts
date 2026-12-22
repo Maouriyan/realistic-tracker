@@ -37,7 +37,18 @@ test("a dragged widget and a hidden widget are still that way after a reload", a
   await expect(page.getByRole("region", { name: "Clock" })).toBeVisible();
   await expect.poll(() => box(page, "Clock")).toMatchObject({ x: moved.x, y: moved.y });
   await expect(page.getByRole("region", { name: "Quote" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Show Quote" })).toBeVisible();
+  await page.getByRole("button", { name: "Customize" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Quote" })).toHaveAttribute("aria-checked", "false");
+});
+
+test("the default dashboard fits one 1400 × 900 screen without scrolling", async ({ page }) => {
+  await startOnDashboard(page);
+  await page.waitForTimeout(300);
+  const { scrollHeight, innerHeight } = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    innerHeight: window.innerHeight,
+  }));
+  expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
 });
 
 test("the overdue banner links to the Owed to me section", async ({ page }) => {

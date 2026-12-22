@@ -30,10 +30,13 @@ export function QuickNotes() {
     <form onSubmit={(e) => void submit(e)} className="flex h-full flex-col gap-2">
       <Textarea
         aria-label="Quick note" value={text} onChange={(e) => setText(e.target.value)}
-        placeholder="Jot something down. It goes into today's journal."
-        className="min-h-0 flex-1 resize-none"
+        placeholder="Jot something down…"
+        className="min-h-0 flex-1 resize-none bg-background/60"
       />
-      <Button type="submit" size="sm" className="h-10 self-end" disabled={text.trim() === ""}>Add note</Button>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">Saved to today's journal with the time.</p>
+        <Button type="submit" size="sm" className="h-9 shrink-0" disabled={text.trim() === ""}>Add note</Button>
+      </div>
     </form>
   );
 }

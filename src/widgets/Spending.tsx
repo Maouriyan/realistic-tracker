@@ -38,24 +38,25 @@ export function Spending() {
     ["This month", spentBetween(txs, monthFrom, monthTo, back)],
   ];
   return (
-    <div className="space-y-3">
-      <dl className="grid grid-cols-3 gap-2 text-center">
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-base font-semibold tabular-nums">{fmt.money(value)}</dd>
+    <div className="flex h-full flex-col justify-between gap-3">
+      <dl className="flex justify-between gap-3">
+        {rows.map(([label, value], i) => (
+          <div key={label} className="min-w-0">
+            <dt className="whitespace-nowrap text-xs text-muted-foreground">{label}</dt>
+            <dd className={`whitespace-nowrap font-semibold tabular-nums ${i === 0 ? "text-lg" : "text-sm leading-7"}`}>{fmt.money(value)}</dd>
           </div>
         ))}
       </dl>
       {budgets.length > 0 && (
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">
-            Budgeted categories: {fmt.money(budgetSpent)} of {fmt.money(budget)}
+        <div className="space-y-1.5">
+          <p className="flex justify-between gap-2 text-xs text-muted-foreground">
+            <span>Monthly budgets</span>
+            <span className={`tabular-nums ${over ? "text-destructive" : ""}`}>{fmt.money(budgetSpent)} of {fmt.money(budget)}</span>
           </p>
           <Progress
             aria-label="Month against budget"
             value={budget > 0 ? Math.min(100, Math.round((budgetSpent / budget) * 100)) : budgetSpent > 0 ? 100 : 0}
-            className={over ? "bg-destructive/20 [&>div]:bg-destructive" : undefined}
+            className={over ? "h-1.5 bg-destructive/20 [&>div]:bg-destructive" : "h-1.5"}
           />
         </div>
       )}

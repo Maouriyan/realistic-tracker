@@ -37,4 +37,38 @@ describe("widget registry", () => {
       for (const item of layouts[bp]) expect(item.x + item.w).toBeLessThanOrEqual(COLS[bp]);
     }
   });
+
+  it("the default lg layout has no gaps: every cell of its 12 × 14 area is covered once", () => {
+    const covered = new Map<string, number>();
+    let rows = 0;
+    for (const w of WIDGETS) {
+      const b = w.defaultLayout;
+      rows = Math.max(rows, b.y + b.h);
+      for (let x = b.x; x < b.x + b.w; x++) for (let y = b.y; y < b.y + b.h; y++) covered.set(`${x},${y}`, (covered.get(`${x},${y}`) ?? 0) + 1);
+    }
+    expect(rows).toBe(14);
+    for (let x = 0; x < 12; x++) for (let y = 0; y < rows; y++) expect(covered.get(`${x},${y}`)).toBe(1);
+  });
+
+  it("narrow layouts stack without overlaps or gaps inside each column", () => {
+    const layouts = defaultLayouts();
+    for (const bp of ["md", "sm", "xs"] as const) {
+      const byColumn = new Map<number, { y: number; h: number }[]>();
+      for (const b of layouts[bp]) byColumn.set(b.x, [...(byColumn.get(b.x) ?? []), { y: b.y, h: b.h }]);
+      for (const boxes of byColumn.values()) {
+        boxes.sort((p, q) => p.y - q.y);
+        let y = 0;
+        for (const b of boxes) {
+          expect(b.y).toBe(y);
+          y += b.h;
+        }
+      }
+    }
+  });
+
+  it("phones stack the widgets in registry order, starting with the clock", () => {
+    const xs = defaultLayouts().xs;
+    expect([...xs].sort((p, q) => p.y - q.y).map((b) => b.i)).toEqual(WIDGETS.map((w) => w.key));
+    expect(xs.every((b) => b.x === 0 && b.w === 1)).toBe(true);
+  });
 });

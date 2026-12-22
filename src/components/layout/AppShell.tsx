@@ -7,6 +7,17 @@ import { Button } from "@/components/ui/button";
 import { useSettings } from "@/data/hooks";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
+/** The app's mark: the same ring as the app icon. */
+function Logo() {
+  return (
+    <svg viewBox="0 0 512 512" aria-hidden className="h-7 w-7 shrink-0">
+      <rect width="512" height="512" rx="112.64" fill="var(--primary)" />
+      <circle cx="256" cy="256" r="115.2" fill="none" stroke="var(--primary-foreground)" strokeWidth="46" />
+      <circle cx="256" cy="256" r="38.4" fill="var(--primary-foreground)" />
+    </svg>
+  );
+}
+
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
@@ -15,9 +26,10 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           key={item.to}
           to={item.to}
           onClick={onNavigate}
-          className="rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent"
-          activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}
+          className="group/nav flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          activeProps={{ className: "bg-sidebar-accent !text-sidebar-accent-foreground" }}
         >
+          <item.icon aria-hidden className="h-4 w-4 shrink-0 opacity-70 group-hover/nav:opacity-100" />
           {item.label}
         </Link>
       ))}
@@ -50,7 +62,10 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-56 shrink-0 flex-col gap-6 border-r border-sidebar-border bg-sidebar p-4 md:flex">
-        <div className="px-3 text-base font-semibold">{appName}</div>
+        <div className="flex items-center gap-2.5 px-2 text-base font-semibold tracking-tight">
+          <Logo />
+          <span className="truncate">{appName}</span>
+        </div>
         <NavLinks />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -69,6 +84,7 @@ export function AppShell() {
               </div>
             </SheetContent>
           </Sheet>
+          <Logo />
           <span className="font-semibold">{appName}</span>
         </header>
         <main className="flex-1 p-4 md:p-6">

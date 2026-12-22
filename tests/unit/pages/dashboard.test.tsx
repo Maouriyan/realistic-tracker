@@ -146,8 +146,26 @@ describe("layout saving", () => {
     await user.click(await screen.findByRole("button", { name: "Hide Clock" }));
     expect(screen.queryByRole("region", { name: "Clock" })).not.toBeInTheDocument();
     await waitFor(async () => expect((await a.get("dashboardLayout", "layout"))?.hidden).toEqual(["Clock"]), { timeout: 2000 });
-    await user.click(screen.getByRole("button", { name: "Show Clock" }));
+    await user.click(screen.getByRole("button", { name: "Customize" }));
+    const clockItem = await screen.findByRole("menuitemcheckbox", { name: "Clock" });
+    expect(clockItem).toHaveAttribute("aria-checked", "false");
+    await user.click(clockItem);
+    await user.keyboard("{Escape}"); // the open menu hides the page from assistive tech
     expect(await screen.findByRole("region", { name: "Clock" })).toBeInTheDocument();
+    await waitFor(async () => expect((await a.get("dashboardLayout", "layout"))?.hidden).toEqual([]), { timeout: 2000 });
+  });
+
+  it("Customize can hide a widget, and Reset layout brings back every widget in its default place", async () => {
+    const a = await setup();
+    const user = await open(a);
+    await user.click(await screen.findByRole("button", { name: "Customize" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Pomodoro" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Pomodoro" })).not.toBeInTheDocument();
+    await waitFor(async () => expect((await a.get("dashboardLayout", "layout"))?.hidden).toEqual(["Pomodoro"]), { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Customize" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reset layout" }));
+    expect(await screen.findByRole("region", { name: "Pomodoro" })).toBeInTheDocument();
     await waitFor(async () => expect((await a.get("dashboardLayout", "layout"))?.hidden).toEqual([]), { timeout: 2000 });
   });
 
@@ -158,8 +176,11 @@ describe("layout saving", () => {
     await waitFor(async () => expect((await a.get("dashboardLayout", "layout"))?.hidden).toEqual(["Quote"]), { timeout: 2000 });
     cleanup();
     await open(a);
-    expect(await screen.findByRole("button", { name: "Show Quote" })).toBeInTheDocument();
+    await screen.findByRole("region", { name: "Clock" });
     expect(screen.queryByRole("region", { name: "Quote" })).not.toBeInTheDocument();
+    const user2 = userEvent.setup();
+    await user2.click(screen.getByRole("button", { name: "Customize" }));
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Quote" })).toHaveAttribute("aria-checked", "false");
   });
 });
 
@@ -194,7 +215,8 @@ describe("widgets", () => {
     const owed = await widget("Owed to me");
     const names = (await owed.findAllByRole("listitem")).map((li) => li.getAttribute("aria-label"));
     expect(names).toEqual(["Late owes you", "Person 1 owes you", "Person 2 owes you", "Person 3 owes you", "Person 4 owes you"]);
-    expect(owed.getByText("Total owed to you: $217.00")).toBeInTheDocument();
+    expect(owed.getByText("$217.00")).toBeInTheDocument();
+    expect(owed.getByText(/Total owed to you · 7 open/)).toBeInTheDocument();
     await user.click(owed.getByRole("button", { name: "Record payment from Late" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("button", { name: /Record payment|Save/ })).toBeInTheDocument();
@@ -209,12 +231,18 @@ describe("widgets", () => {
     await addWeekTask(a, week, group.id, "Three");
     await addWeekTask(a, week, group.id, "Four");
     await toggleWeekTask(a, t1.id, true);
-    await open(a);
+    const user = await open(a);
     const top = await widget("Weekly top 3");
     expect(await top.findByText("Two")).toBeInTheDocument();
     expect(top.getByText("Three")).toBeInTheDocument();
     expect(top.getByText("Four")).toBeInTheDocument();
     expect(top.queryByText("One")).not.toBeInTheDocument();
+    expect(top.getByText("1 of 4 done")).toBeInTheDocument();
+
+    await user.click(top.getByRole("button", { name: 'Mark "Two" done' }));
+    await waitFor(() => expect(top.queryByText("Two")).not.toBeInTheDocument());
+    expect(top.getByText("2 of 4 done")).toBeInTheDocument();
+    expect((await a.list("weeklyTasks")).find((t) => t.text === "Two")?.done).toBe(true);
   });
 
   it("Quick notes appends a timed line to today's journal", async () => {

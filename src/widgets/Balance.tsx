@@ -15,17 +15,17 @@ export function Balance() {
   const logged = loggedExpense(transactions);
   const check = balanceCheck(balances, today, logged);
   return (
-    <div className="space-y-1">
-      <p className="text-2xl font-semibold tabular-nums">{fmt.money(current.amount)}</p>
+    <div className="flex h-full flex-col justify-center gap-1">
+      <p className="text-3xl font-semibold leading-tight tracking-tight tabular-nums">{fmt.money(current.amount)}</p>
       <p className="text-xs text-muted-foreground">as of {fmt.date(current.date, "short")}</p>
       {check.spent !== undefined && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Spent today: {fmt.money(check.spent)} · Logged: {fmt.money(logged)}
           {check.unlogged ? ` · Unlogged: ${fmt.money(check.unlogged)}` : ""}
         </p>
       )}
-      {check.received !== undefined && <p className="text-sm text-muted-foreground">+ received {fmt.money(check.received)}</p>}
-      {check.today === undefined && <p className="text-sm text-muted-foreground">Nothing noted for today yet.</p>}
+      {check.received !== undefined && <p className="text-xs text-muted-foreground">+ received {fmt.money(check.received)}</p>}
+      {check.today === undefined && <p className="text-xs text-muted-foreground">Nothing noted for today yet.</p>}
     </div>
   );
 }

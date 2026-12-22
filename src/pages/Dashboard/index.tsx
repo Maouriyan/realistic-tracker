@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Responsive, useContainerWidth, type Layout, type ResponsiveLayouts } from "react-grid-layout";
-import { Plus, X } from "lucide-react";
+import { LayoutGrid, RotateCcw, X, type LucideIcon } from "lucide-react";
 import { OverdueBanner } from "@/components/layout/OverdueBanner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useFormatters } from "@/data/hooks";
+import { toDateStr } from "@/lib/dates";
+import { useNow } from "@/widgets/useNow";
 import type { StorageAdapter } from "@/data/adapter";
 import { useAdapter, useRows } from "@/data/hooks";
 import { runWrite } from "@/data/mutate";
@@ -12,8 +19,10 @@ import {
 } from "@/widgets/registry";
 
 const SAVE_DELAY_MS = 800;
-const ROW_HEIGHT = 80;
-const MARGIN = [12, 12] as const;
+const ROW_HEIGHT = 42;
+const MARGIN = [14, 14] as const;
+// Side padding lines the cards up with the header; less above and below so the default fits one screen.
+const PADDING = [14, 6] as const;
 
 type State = { layouts: StoredLayouts; hidden: string[] };
 
@@ -80,17 +89,71 @@ function useDebouncedSave(a: StorageAdapter) {
   return schedule;
 }
 
-function Frame({ title, onHide, children }: { title: string; onHide: () => void; children: React.ReactNode }) {
+function Frame({ title, icon: Icon, onHide, children }: { title: string; icon: LucideIcon; onHide: () => void; children: React.ReactNode }) {
   return (
-    <section aria-label={title} className="flex h-full flex-col overflow-hidden rounded-lg border bg-card text-card-foreground">
-      <header className="widget-drag flex shrink-0 cursor-grab items-center justify-between gap-2 border-b pl-3 active:cursor-grabbing">
-        <h2 className="truncate text-sm font-medium">{title}</h2>
-        <Button variant="ghost" size="icon" className="widget-nodrag h-10 w-10 shrink-0" aria-label={`Hide ${title}`} onClick={onHide}>
+    <section
+      aria-label={title}
+      className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm transition-shadow hover:shadow-md"
+    >
+      <header className="widget-drag flex h-9 shrink-0 cursor-grab items-center gap-2 pl-4 pr-1 active:cursor-grabbing">
+        <Icon aria-hidden className="h-4 w-4 shrink-0 text-primary" />
+        <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h2>
+        <Button
+          variant="ghost" size="icon" aria-label={`Hide ${title}`} onClick={onHide}
+          className="widget-nodrag widget-hide ml-auto h-9 w-9 shrink-0 text-muted-foreground"
+        >
           <X />
         </Button>
       </header>
-      <div className="widget-nodrag min-h-0 flex-1 overflow-auto p-3">{children}</div>
+      <div className="widget-nodrag @container min-h-0 flex-1 overflow-auto px-4 pb-3">{children}</div>
     </section>
+  );
+}
+
+function greeting(hour: number) {
+  if (hour < 5) return "Good night";
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function Header({ hidden, onToggle, onReset }: { hidden: string[]; onToggle: (key: string, show: boolean) => void; onReset: () => void }) {
+  const fmt = useFormatters();
+  const now = useNow(60_000);
+  const today = toDateStr(now);
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="sr-only">Dashboard</h1>
+        <p className="text-sm text-muted-foreground">{fmt.weekday(today)}, {fmt.date(today, "long")}</p>
+        <p className="text-2xl font-semibold tracking-tight">{greeting(now.getHours())}</p>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" className="h-10">
+            <LayoutGrid /> Customize
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuLabel>Show on the dashboard</DropdownMenuLabel>
+          {WIDGETS.map((w) => (
+            <DropdownMenuCheckboxItem
+              key={w.key}
+              checked={!hidden.includes(w.key)}
+              onSelect={(e) => e.preventDefault()}
+              onCheckedChange={(on) => onToggle(w.key, on === true)}
+            >
+              {w.title}
+            </DropdownMenuCheckboxItem>
+          ))}
+          <DropdownMenuSeparator />
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">Drag a card by its title to move it. Drag its bottom-right corner to resize it.</p>
+          <DropdownMenuItem onSelect={onReset}>
+            <RotateCcw /> Reset layout
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </header>
   );
 }
 
@@ -124,26 +187,23 @@ function Grid({ stored }: { stored: Row<"dashboardLayout"> | undefined }) {
 
   const hide = (key: string) => update({ layouts: latest.current.layouts, hidden: [...latest.current.hidden, key] });
   const show = (key: string) => update({ layouts: latest.current.layouts, hidden: latest.current.hidden.filter((k) => k !== key) });
+  const reset = () => update({ layouts: defaultLayouts(), hidden: [] });
 
   const shown = WIDGETS.filter((w) => !state.hidden.includes(w.key));
-  const hiddenWidgets = WIDGETS.filter((w) => state.hidden.includes(w.key));
   const visibleLayouts = Object.fromEntries(
     BREAKPOINT_NAMES.map((bp) => [bp, state.layouts[bp].filter((b) => !state.hidden.includes(b.i))]),
   ) as ResponsiveLayouts;
 
   return (
     <div className="space-y-3">
-      {hiddenWidgets.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Hidden widgets">
-          <span className="text-sm text-muted-foreground">Hidden:</span>
-          {hiddenWidgets.map((w) => (
-            <Button key={w.key} variant="outline" size="sm" className="h-10" aria-label={`Show ${w.title}`} onClick={() => show(w.key)}>
-              <Plus /> {w.title}
-            </Button>
-          ))}
-        </div>
+      <Header hidden={state.hidden} onToggle={(key, on) => (on ? show(key) : hide(key))} onReset={reset} />
+      <OverdueBanner />
+      {shown.length === 0 && (
+        <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+          Every card is hidden. Choose some under <span className="font-medium text-foreground">Customize</span>.
+        </p>
       )}
-      <div ref={containerRef}>
+      <div ref={containerRef} className="-mx-3.5">
         {mounted && (
           <Responsive
             width={width}
@@ -152,12 +212,13 @@ function Grid({ stored }: { stored: Row<"dashboardLayout"> | undefined }) {
             layouts={visibleLayouts}
             rowHeight={ROW_HEIGHT}
             margin={MARGIN}
+            containerPadding={PADDING}
             dragConfig={{ handle: ".widget-drag", cancel: ".widget-nodrag", allowMobileScroll: true }}
             onLayoutChange={onLayoutChange}
           >
             {shown.map((w) => (
               <div key={w.key}>
-                <Frame title={w.title} onHide={() => hide(w.key)}>
+                <Frame title={w.title} icon={w.icon} onHide={() => hide(w.key)}>
                   <w.component />
                 </Frame>
               </div>
@@ -172,9 +233,7 @@ function Grid({ stored }: { stored: Row<"dashboardLayout"> | undefined }) {
 export default function DashboardPage() {
   const { data, isLoading } = useRows("dashboardLayout");
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-      <OverdueBanner />
+    <div className="mx-auto max-w-[1600px]">
       {!isLoading && <Grid stored={data.find((r) => r.id === "layout")} />}
     </div>
   );
