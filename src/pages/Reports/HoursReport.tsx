@@ -39,7 +39,7 @@ export function HoursReport({ range, onRange }: { range: DateRange; onRange: (r:
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={totals}>
                     <CartesianGrid stroke={GRID_STROKE} vertical={false} />
-                    <XAxis dataKey="label" tick={TICK} interval={0} />
+                    <XAxis dataKey="label" tick={TICK} interval={0} angle={-35} textAnchor="end" height={80} />
                     <YAxis tick={TICK} width={36} />
                     <Tooltip formatter={(v) => hoursText(Number(v))} />
                     <Bar dataKey="hours" name="Hours">

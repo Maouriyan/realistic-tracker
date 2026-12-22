@@ -1,89 +1,249 @@
 # Realistic Tracker
 
-A calm, private tracker for your days: the hours you spend, habits, mood, numbers like weight or steps, money, what people owe you, tasks and a journal. It is free.
+**A calm, private tracker for your whole day.** Log your hours, habits, mood, weight or steps, money, who owes you, tasks and a journal, all in one place.
 
-Everything stays in your own browser. There is no account, no server and no sign-up.
+It runs in your browser and keeps everything on your device. There is no account, no sign-up, no subscription and no server.
 
-- **Landing page:** https://realistic-tracker.pages.dev
-- **Use it online:** https://realistic-tracker.pages.dev/app/ (installable as an app from the browser menu)
-- **Download one file:** https://realistic-tracker.pages.dev/realistic-tracker.html (open it in a browser; it works offline)
+![The Realistic Tracker dashboard](docs/screenshots/dashboard.png)
 
-On iPhone, add it to your Home Screen before you start: the Home Screen app keeps its own data, separate from Safari. The downloaded file also keeps its own data, separate from the online app. Use a backup (**Settings → Data**) to move between them.
+---
 
-## Privacy
+## Contents
 
-Your data never leaves your device.
+- [Start in one minute](#start-in-one-minute)
+- [What you can track](#what-you-can-track)
+- [Your data and privacy](#your-data-and-privacy)
+- [Back up and move devices](#back-up-and-move-devices)
+- [Make it yours](#make-it-yours)
+- [Questions](#questions)
+- [Host your own copy (optional)](#host-your-own-copy-optional)
+- [For developers](#for-developers)
 
-- It is saved in your browser's own storage (IndexedDB) and nowhere else.
-- The app sends nothing over the network. Opened from the downloaded file it cannot, because its security policy blocks all connections (`connect-src 'none'`). The hosted app can only load its own files (`connect-src 'self'`).
-- There are no analytics, no ads, no cookies, no fonts or scripts from other sites.
-- Nobody, including whoever runs the website, can see, recover or delete your data. That also means nobody can restore it for you, so use **Settings → Data → Back up now** now and then. The backup is an Excel file you can read and edit yourself.
+---
 
-The security policy is checked by automated tests (`tests/e2e/no-network.spec.ts`).
+## Start in one minute
 
-## Develop
+1. Open the **[latest release](../../releases/latest)** and download **`realistic-tracker.html`**.
+2. Save it somewhere you'll find again, such as Documents or your desktop.
+3. Double-click it. It opens in your browser. Chrome, Edge, Firefox and Safari all work.
+4. Pick a starting point (Working professional, Student, Freelancer, Parent or Blank) and press **Start tracking**.
+
+That's it. The file works offline. Bookmark it, or pin the tab.
+
+![Choosing a starting point](docs/screenshots/onboarding.png)
+
+> **Good to know:** your entries are saved in the browser you open the file with, on that device. If you open the same file in a different browser, it starts empty there. To move between browsers or devices, use a [backup](#back-up-and-move-devices).
+
+**On a phone?** The best way to use it on a phone is a hosted copy you can add to your Home Screen. See [Host your own copy](#host-your-own-copy-optional).
+
+---
+
+## What you can track
+
+### Your day, hour by hour
+
+Tap a half-hour slot and pick what you were doing: Sleep, Work, Deep work, Family, Exercise and so on. You can also select a range to fill several hours at once. Sleep is added up for you. On the same page you can tick habits, pick a mood, note your weight or steps, plan time blocks with tasks, and write a journal entry.
+
+![The Day page](docs/screenshots/day.png)
+
+### Habits, mood and numbers
+
+- **Habits to build** (exercise, read, drink water 8 glasses) and **habits to avoid** (junk food).
+- **Mood**: one tap a day, shown as a year of colour in Reports.
+- **Numbers**: weight, steps, or anything else you want to follow, such as sleep score, pages read or blood pressure.
+
+### Your week
+
+Weekly task lists in groups you name, plus a summary of where your hours went this week.
+
+![The Week page](docs/screenshots/week.png)
+
+### Money
+
+- **Accounts**: bank, cash, savings and credit cards. Balances update as you log spending, and a credit card shows what you owe.
+- **Transactions**: expenses, income and transfers. Transfers between your own accounts are never counted as spending.
+- **Monthly budgets** per category, with a warning when you go over.
+- **Balance today**: once a day, note your total balance. The drop from yesterday shows what you really spent, including the spending you forgot to log. The ⓘ button next to it explains this.
+- **Bank import**: bring in a CSV export from your bank. Rows you already have are skipped, you see the balance change before you import, and you can undo the import.
+
+![The Money page](docs/screenshots/money.png)
+
+### Money owed to you
+
+Never forget who owes you.
+
+- **Lent money**: "Sam owes me $85 for concert tickets."
+- **"I'll get this back"**: mark an expense as one you'll be paid back for, such as a work trip or a bill you split. Only your own share counts as spending.
+- **Partial payments**: record what's been paid so far. Due dates are optional, and overdue items show a gentle banner.
+
+### Reports
+
+Hours by category, habit streaks, mood over the year, weight and steps over time, balance history, spending by category and by month, and account history. The **Raw** tab lets you export any of your data as CSV.
+
+| Hours | Spending |
+| --- | --- |
+| ![Hours report](docs/screenshots/reports.png) | ![Spending report](docs/screenshots/reports-spending.png) |
+
+### And more
+
+- **Dashboard** made to stay open on a screen all day. It fits one screen and shows the clock and year progress, what you're doing now and next, spending, balance, today's hours, mood, a daily quote, who owes you, accounts, habit streaks, this week's top tasks, a Pomodoro timer and quick notes. Use **Customize** to choose which cards show. Drag a card by its title to move it, drag its corner to resize it, or reset the layout at any time.
+- **Calendar**: import a `.ics` file from Google Calendar, Outlook or Apple Calendar to fill in your hours. Rules can map event titles to categories automatically.
+- **Journal**: one entry a day, searchable.
+- **Light and dark mode** (follows your system, or choose one).
+- **Works on phones**.
+
+![Dashboard in dark mode](docs/screenshots/dashboard-dark.png)
+
+| On a tablet | On a phone |
+| --- | --- |
+| ![Dashboard on a tablet](docs/screenshots/tablet-dashboard.png) | ![Dashboard on a phone](docs/screenshots/phone-dashboard.png) |
+
+---
+
+## Your data and privacy
+
+**Your data never leaves your device.**
+
+- Everything is saved in your browser's own storage (IndexedDB) on your device, and nowhere else.
+- The app makes no network connections. The downloaded file cannot connect to anything at all, because its built-in security policy blocks every connection (`connect-src 'none'`). Automated tests check this.
+- There are no analytics, ads, cookies or trackers, and no fonts or scripts from other sites.
+- Nobody else can see your data, including the person who gave you this app. That also means nobody can recover it for you, so please **back up now and then**.
+
+---
+
+## Back up and move devices
+
+Go to **Settings → Data → Back up now**. You get an Excel file (`.xlsx`) with all your data in it. You can open it in Excel, Numbers or Google Sheets, read it, and even edit it.
+
+- **Restore** with **Settings → Data → Restore** and pick a backup file.
+  - **Merge** combines the backup with what's already there. The newer version of each entry wins.
+  - **Replace** swaps everything for the backup. It shows you what will be removed first and offers to back up before it does.
+- **Move to a new device or browser**: back up on the old one, then restore on the new one.
+- The app reminds you when it's been a while since your last backup. You can choose how often in Settings.
+
+The backup layout is documented in [`docs/backup-format.md`](docs/backup-format.md).
+
+![Settings](docs/screenshots/settings.png)
+
+---
+
+## Make it yours
+
+Everything in **Settings** can be changed:
+
+- Time categories, with names and colours, and which category counts as sleep
+- Habits, with targets and units
+- Numbers you track, with units and decimals
+- Money categories and monthly budgets
+- Weekly task groups
+- Accounts
+- Import rules for calendar and bank imports
+- Preferences: currency, week start, 12/24-hour clock, theme and backup reminders
+
+Items you archive are hidden but keep their history. You can bring them back from **Settings → Archived**.
+
+---
+
+## Questions
+
+**Do I need to install anything?**
+No. It's a single web page, so you just open it in a browser.
+
+**Does it work offline?**
+Yes, fully.
+
+**Is there a subscription?**
+No. It's yours to keep.
+
+**I cleared my browser data and everything is gone. Can it be recovered?**
+Only from a backup. Clearing site data deletes the app's storage. Keep a recent backup somewhere safe.
+
+**Can I use it on my phone and my laptop at the same time?**
+Each device keeps its own data, and there is no automatic sync, because syncing would need a server. Back up on one device and restore with **Merge** on the other.
+
+**Why does the same file show nothing in another browser?**
+Each browser keeps its own private storage. Restore a backup there.
+
+**iPhone: is anything different?**
+If you use a hosted copy, add it to your Home Screen before you start. The Home Screen app keeps its own data, separate from Safari.
+
+**Can I edit the backup in Excel and restore it?**
+Yes. Keep the column headers as they are. Rows you add or change are picked up on restore, and the app tells you about any problem before it changes anything.
+
+---
+
+## Host your own copy (optional)
+
+You don't need to host anything to use the app. A hosted copy is only useful if you want to install it on a phone's Home Screen or open it from a link.
+
+The release also includes **`realistic-tracker-site.zip`**, a ready-to-upload static site. Any free static host works:
+
+- **Cloudflare Pages** (recommended, because it applies the included security headers): create a project, choose "Upload assets" and drop in the unzipped folder.
+- **Netlify**: drag the unzipped folder onto app.netlify.com/drop.
+
+Your copy then has a landing page at `/` and the installable app at `/app/`. It is still fully private, because each visitor's data stays in their own browser.
+
+---
+
+## For developers
 
 You need Node 22 or newer.
 
 ```sh
-npm i
-npm run dev
+npm install
+npm run dev            # http://localhost:5173
 ```
 
-The dev server opens at http://localhost:5173.
-
-In dev builds only, two helpers exist on `window` for testing: `__rt.adapter` (the storage layer) and `__seedLarge()`, which fills three years of realistic data (see `scripts/seed-large.ts`). Production builds do not contain them.
-
-## Test
+### Test
 
 ```sh
 npm test                           # unit tests (Vitest)
 npm run typecheck                  # TypeScript
 npm run lint                       # ESLint
 npx playwright install chromium    # once, to get the browser for the end-to-end tests
-npx playwright test                # end-to-end tests, including the three-year performance check
+npx playwright test                # end-to-end tests, incl. accessibility, offline and three-year performance checks
 ```
 
-`npx playwright test` runs the app on a dev server. The two tests that check the production builds (`targets` and `no-network`) run only when `dist/` exists, so run `npm run build` first to include them.
+The two tests that check the production builds (`targets` and `no-network`) run only when `dist/` exists, so run `npm run build` first to include them.
 
-## Build
+### Build
 
 ```sh
 npm run build
 ```
 
-This type-checks, runs the unit tests, and writes everything to `dist/`:
+This type-checks, runs the unit tests and writes everything to `dist/`:
 
 | File | What it is |
 | --- | --- |
 | `dist/index.html` | the landing page |
 | `dist/app/` | the hosted app (installable, works offline) |
-| `dist/realistic-tracker.html` | the app as one downloadable file |
+| `dist/realistic-tracker.html` | the whole app as one downloadable file |
 | `dist/_headers` | security headers for Cloudflare Pages |
 
-To try the hosted build locally, run `npm run preview` and open http://localhost:4173/app/. To try the single file, open `dist/realistic-tracker.html` in a browser.
+To try the hosted build locally, run `npm run preview` and open http://localhost:4173/app/.
 
-## Deploy once
+### Screenshots
 
-These are the owner's steps. The site is static, so there is nothing to run or maintain afterwards.
+```sh
+npm run screenshots
+```
 
-1. Create a free Cloudflare account.
-2. Create the Pages project:
-   ```sh
-   npx wrangler pages project create realistic-tracker
-   ```
-3. Build and publish:
-   ```sh
-   npm run build && npx wrangler pages deploy dist --project-name realistic-tracker
-   ```
-4. **Never rename the project.** The project name is the address (`realistic-tracker.pages.dev`), and the download link, the installed apps and everyone's bookmarks depend on it.
+This fills a browser with made-up demo data (`scripts/seed-demo.ts`) and saves the README images to `docs/screenshots/`.
 
-To release an update, run step 3 again.
+### Deploy to Cloudflare Pages from the command line
 
-## Where to list it
+```sh
+npx wrangler pages project create realistic-tracker
+npm run build && npx wrangler pages deploy dist --project-name realistic-tracker
+```
 
-List it for $0 on Gumroad and/or itch.io, with the landing page (https://realistic-tracker.pages.dev) as the link people follow. Everyone then gets the same up-to-date app, and nothing needs to be uploaded to those sites except the link.
+Don't rename the project after people start using it. The name is part of the address, and installed apps and bookmarks depend on it.
 
-## Backup format
+### Dev-only helpers
 
-The backup is an `.xlsx` workbook that people can open and edit in Excel. Its layout is described in [`docs/backup-format.md`](docs/backup-format.md).
+In dev builds only, `window.__rt.adapter` exposes the storage layer, `window.__seedLarge()` fills three years of data for performance testing, and `window.__seedDemo()` fills the demo history. Production builds don't contain them.
+
+### Tech
+
+React 19, TypeScript, Vite, Tailwind, Radix UI, TanStack Router and Query, and Dexie (IndexedDB). Backups use SheetJS, and charts use Recharts.

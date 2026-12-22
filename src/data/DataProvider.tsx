@@ -20,11 +20,13 @@ export function DataProvider({ adapter, children }: { adapter: StorageAdapter; c
   );
 
   // Dev-only: lets e2e tests seed data through page.evaluate, and `__seedLarge` fills three years of
-  // data for the performance check (scripts/seed-large.ts). Stripped from production builds.
+  // data for the performance check (scripts/seed-large.ts), and `__seedDemo` fills the made-up history
+  // used for the README screenshots (scripts/seed-demo.ts). Stripped from production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __rt: { adapter },
       __seedLarge: async (years?: number) => (await import("../../scripts/seed-large")).seedLarge(adapter, years),
+      __seedDemo: async () => (await import("../../scripts/seed-demo")).seedDemo(adapter),
     });
   }
 
