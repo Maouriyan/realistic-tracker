@@ -4,7 +4,7 @@
 
 It runs in your browser and keeps everything on your device. There is no account, no sign-up, no subscription and no server.
 
-**Try it now:** https://maouriyan.github.io/realistic-tracker/ (open the app, or download the one-file version)
+**Try it now:** [download `realistic-tracker.html`](https://github.com/Maouriyan/realistic-tracker/releases/latest/download/realistic-tracker.html), then double-click it.
 
 ![The Realistic Tracker dashboard](docs/screenshots/dashboard.png)
 
@@ -25,11 +25,7 @@ It runs in your browser and keeps everything on your device. There is no account
 
 ## Start in one minute
 
-**Quickest:** open **https://maouriyan.github.io/realistic-tracker/app/** and start. On a phone, use your browser's *Add to Home Screen* to install it. Your data still stays on your device.
-
-**Or keep your own copy as one file:**
-
-1. Open the **[latest release](../../releases/latest)** and download **`realistic-tracker.html`**.
+1. Download **[`realistic-tracker.html`](https://github.com/Maouriyan/realistic-tracker/releases/latest/download/realistic-tracker.html)** (it's also on the [latest release](../../releases/latest) page).
 2. Save it somewhere you'll find again, such as Documents or your desktop.
 3. Double-click it. It opens in your browser. Chrome, Edge, Firefox and Safari all work.
 4. Pick a starting point (Working professional, Student, Freelancer, Parent or Blank) and press **Start tracking**.
