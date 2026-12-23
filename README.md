@@ -139,6 +139,9 @@ If you'd rather keep everything in a spreadsheet, there's a free Excel version o
 - Pick a category from a dropdown in each half-hour, tick your habits, type your mood and add what you spend. A **Dashboard** sheet adds up your hours, sleep, spending against budgets, money owed to you, habit streaks and your mood over the last two weeks.
 - It works in Excel 2016 or newer (Windows and Mac), Google Sheets and LibreOffice. There are no macros.
 - The **Start here** sheet explains everything, including how to add your own categories and change the currency (it starts in USD).
+- The **Examples** tab shows a few filled-in rows for every sheet you type into, with a note on what each row means. Nothing on it is counted or imported.
+
+**See a filled-in example:** [download `realistic-tracker-example.xlsx`](https://github.com/Maouriyan/realistic-tracker/raw/main/excel/realistic-tracker-example.xlsx). It's the same workbook with two weeks of made-up data (1 to 14 January 2027), so every part of the Dashboard is filled in. To start your own, use the blank template above.
 
 **Google Sheets:** upload the file to Google Drive and open it with Google Sheets, or use **File → Import** in Sheets.
 
@@ -253,7 +256,7 @@ To try the hosted build locally, run `npm run preview` and open http://localhost
 
 ### Excel template
 
-`excel/build_template.py` builds `excel/realistic-tracker-template.xlsx` with openpyxl. Its data sheets follow `src/backup/layout.ts`, and `tests/unit/excel/template.test.ts` restores the committed file through the app's own code, so rebuild and commit it after changing the layout or the starter set:
+`excel/build_template.py` builds two files with openpyxl: the blank `excel/realistic-tracker-template.xlsx` and `excel/realistic-tracker-example.xlsx`, the same workbook filled with two weeks of made-up data (its example rows and the Dashboard's pinned date are in the script). Their data sheets follow `src/backup/layout.ts`, and `tests/unit/excel/template.test.ts` restores both committed files through the app's own code, so rebuild and commit both after changing the layout, the starter set or the examples:
 
 ```sh
 python3 -m venv excel/.venv
@@ -261,7 +264,7 @@ excel/.venv/bin/pip install -r excel/requirements.txt
 excel/.venv/bin/python excel/build_template.py
 ```
 
-`--sample OUT` writes a copy with a few example rows (and Today fixed at 6 Jan 2027) for checking the Dashboard; don't commit it. The data sheets must stay free of formulas, because the app reads cached cell values: formulas belong on Dashboard and the hidden Lists sheet.
+One run writes both files, byte for byte the same each time. `--sample OUT` writes a third copy with a few edge-case rows (and Today fixed at 6 Jan 2027) for checking the Dashboard; don't commit it. The data sheets must stay free of formulas, because the app reads cached cell values: formulas belong on Dashboard and the hidden Lists sheet.
 
 ### Claude artifact build
 
