@@ -11,9 +11,13 @@ Settings -> Data -> Restore in the app imports a filled-in template. Rules this 
 - Formulas avoid dynamic arrays, LET, LAMBDA, XLOOKUP and FILTER (Excel 2016 and LibreOffice), use
   bounded ranges, and conditional formats refer only to their own sheet (Google Sheets).
 
+It writes two files: the blank template, and realistic-tracker-example.xlsx, the same workbook filled
+with two weeks of made-up data (1 to 14 January 2027, Today pinned to the 14th) so people can see every
+Dashboard section working. Both have an Examples sheet of explained rows, which the app ignores.
+
 Usage:
-    excel/.venv/bin/python excel/build_template.py               # writes the template
-    excel/.venv/bin/python excel/build_template.py --sample OUT  # a copy with a few typed rows, for
+    excel/.venv/bin/python excel/build_template.py               # writes both files
+    excel/.venv/bin/python excel/build_template.py --sample OUT  # a copy with a few edge-case rows, for
                                                                   # checking the Dashboard; don't commit it
 """
 
@@ -38,6 +42,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "excel" / "realistic-tracker-template.xlsx"
+EXAMPLE_OUT = ROOT / "excel" / "realistic-tracker-example.xlsx"
 APP_VERSION = json.loads((ROOT / "package.json").read_text())["version"]
 SCHEMA_VERSION = 1
 YEAR = 2027
@@ -757,7 +762,7 @@ def build_dashboard(ws) -> None:
         ws[f"G{r}"] = f'=IF($F{r}="","",{spent("$C$6", "$D$6", f",{t_cat},$F{r}")})'
         ws[f"H{r}"] = f'=IF($F{r}="","",{LISTS}!$K${lr})'
         ws[f"I{r}"] = (f'=IF(OR($F{r}="",$H{r}=""),"",IF($H{r}<=0,IF($G{r}>0,"over budget",""),'
-                       f'REPT("█",MIN(20,ROUND($G{r}/$H{r}*20,0)))&" "&TEXT($G{r}/$H{r},"0%")))')
+                       f'REPT("█",MIN(10,ROUND($G{r}/$H{r}*10,0)))&" "&TEXT($G{r}/$H{r},"0%")))')
         ws[f"G{r}"].number_format = ws[f"H{r}"].number_format = MONEY_FMT
         ws[f"I{r}"].font = font(color="5EA9A1")
     bars = f"I{head + 1}:I{head + N_BUDGET}"
@@ -834,14 +839,24 @@ def build_dashboard(ws) -> None:
                 cell.font = font()
 
 
+
 # ---------------------------------------------------------------------------------------------
 # Start here
 # ---------------------------------------------------------------------------------------------
+
+TEMPLATE_URL = "https://github.com/Maouriyan/realistic-tracker/raw/main/excel/realistic-tracker-template.xlsx"
+EXAMPLE_URL = "https://github.com/Maouriyan/realistic-tracker/raw/main/excel/realistic-tracker-example.xlsx"
+EXAMPLE_BANNER = ("This is an example filled with made-up data, to show how it works. "
+                  "To start your own, download the blank template.")
 
 START = [
     ("title", "Realistic Tracker · Excel template"),
     ("p", "A calm, private place to log your day: hours, habits, mood, numbers like weight, money and who owes you. "
           "It's an ordinary spreadsheet with no macros. It works in Excel, Google Sheets and LibreOffice."),
+    ("p", "New here? The Examples tab (next to this one) shows a few filled-in rows for every sheet you type into, "
+          "with a note on what each row means. Nothing on it is counted or imported."),
+    ("link", "Want to see it all filled in? Download the example workbook: two weeks of made-up data with the "
+             "Dashboard lit up (realistic-tracker-example.xlsx).", EXAMPLE_URL),
     ("h", "The tabs"),
     ("b", "Dashboard: your day, week and month at a glance. It fills itself in; you don't type there."),
     ("b", "Hours: one row per day, one column per half-hour. Every day of 2027 is already there."),
@@ -896,14 +911,29 @@ START = [
           "15 accounts. Habit streaks are counted up to 90 days back."),
 ]
 
+BANNER_FILL = "FEF3C7"
+BANNER_INK = "92400E"
 
-def build_start(ws) -> None:
+
+def banner(cell) -> None:
+    """The "this is made-up data" line on the example workbook, linking to the blank template."""
+    cell.value = EXAMPLE_BANNER
+    cell.hyperlink = TEMPLATE_URL
+    cell.font = font(size=11, bold=True, color=BANNER_INK)
+    cell.fill = fill(BANNER_FILL)
+    cell.alignment = Alignment(wrap_text=True, vertical="center", indent=1)
+
+
+def build_start(ws, example: bool = False) -> None:
     ws.sheet_properties.tabColor = "A7F3D0"
     ws.sheet_view.showGridLines = False
     ws.column_dimensions["A"].width = 3
     ws.column_dimensions["B"].width = 100
+    if example:
+        banner(ws["B1"])
+        ws.row_dimensions[1].height = 36
     r = 2
-    for kind, text in START:
+    for kind, text, *rest in START:
         c = ws.cell(row=r, column=2, value=("•  " + text) if kind == "b" else text)
         if kind == "title":
             c.font = font(size=20, bold=True, color=ACCENT)
@@ -917,7 +947,11 @@ def build_start(ws) -> None:
             c.border = BOTTOM
             ws.row_dimensions[r].height = 22
         else:
-            c.font = font(size=11, color=SOFT_INK if kind == "p" else INK)
+            if kind == "link":
+                c.hyperlink = rest[0]
+                c.font = font(size=11, color=ACCENT, bold=True)
+            else:
+                c.font = font(size=11, color=SOFT_INK if kind == "p" else INK)
             c.alignment = Alignment(wrap_text=True, vertical="top", indent=1 if kind in ("b", "n") else 0)
             lines = max(1, math.ceil(len(text) / 108))
             ws.row_dimensions[r].height = 16 * lines + 4
@@ -925,13 +959,406 @@ def build_start(ws) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
+# Examples: a sheet of explained example rows. Its name isn't a backup sheet, so the app ignores it
+# and the Dashboard never reads it.
+# ---------------------------------------------------------------------------------------------
+
+TIME_COLOR = {label: PALETTE[i % 16] for i, (label, _) in enumerate(TIME_CATEGORIES)}
+TIME_ORDER = [label for label, _ in TIME_CATEGORIES]
 
 
-def build(sample: bool = False) -> Workbook:
+def slot_colour(cell: str | None) -> str | None:
+    """The fill the Hours sheet gives a cell: the first of its labels in Setup order."""
+    if not cell:
+        return None
+    labels = {p.strip().lower() for p in cell.split(JOINER)}
+    for label in TIME_ORDER:
+        if label.lower() in labels:
+            return TIME_COLOR[label]
+    return None
+
+
+def day_of_slots(ranges: list[tuple[str, str, str]]) -> list[str]:
+    """48 labels from ("06:30", "07:30", "Getting ready") ranges; "24:00" ends the day. Every half-hour must be covered."""
+    out: list[str | None] = [None] * 48
+    idx = lambda t: int(t[:2]) * 2 + (1 if t[3:] == "30" else 0)  # noqa: E731
+    for start, end, label in ranges:
+        for i in range(idx(start), idx(end)):
+            assert out[i] is None, (start, label)
+            out[i] = label
+    assert all(out), ranges
+    return out  # type: ignore[return-value]
+
+
+EXAMPLE_DAY = day_of_slots([
+    ("00:00", "06:30", "Sleep"), ("06:30", "07:30", "Getting ready"), ("07:30", "08:30", "Commute/Travel"),
+    ("08:30", "10:30", "Deep work"), ("10:30", "11:30", "Meetings"), ("11:30", "12:00", "Work"),
+    ("12:00", "13:00", "Food"), ("13:00", "17:00", "Work"), ("17:00", "18:00", "Commute/Travel"),
+    ("18:00", "19:00", "Exercise"), ("19:00", "20:00", "Food + Family"), ("20:00", "21:00", "Family"),
+    ("21:00", "22:30", "Rest"), ("22:30", "23:00", "Getting ready"), ("23:00", "24:00", "Sleep"),
+])
+
+D = dt.date
+EXAMPLES: list[dict] = [
+    {
+        "sheet": "Hours",
+        "about": "One row per day, one column per half-hour. Each cell is what you were doing in the half-hour "
+                 "starting at that time, so 09:30 means 09:30 to 10:00. Colours are the same as on the real Hours sheet.",
+        "rows": [
+            ([D(2027, 1, 12), *EXAMPLE_DAY],
+             "A full weekday: asleep until 06:30, getting ready, a commute, deep work, meetings and work, lunch "
+             "(Food), the gym after work (Exercise), then dinner with the family. At 19:00 and 19:30 the cell says "
+             "Food + Family: two things at once. Each label gets the full half-hour, so this counts as 1 h of Food "
+             "and 1 h of Family."),
+            ([D(2027, 1, 13), *(["Sleep"] * 14), "Getting ready", "Getting ready", *([None] * 32)],
+             "A day you've only filled in up to breakfast. Blank cells are fine: they're simply not counted."),
+        ],
+    },
+    {
+        "sheet": "Habits",
+        "about": "One column per habit. Type 1 (or Yes) on a day you did it, or how many for a counted habit.",
+        "rows": [
+            ([D(2027, 1, 12), 1, "Yes", 8, 1, None],
+             "Exercised, meditated (1 and Yes both mean done) and read. 8 glasses of water meets Drink water's "
+             "target of 8. Junk food is blank: none that day."),
+            ([D(2027, 1, 13), None, 1, 5, None, 1],
+             "Meditated only. 5 glasses is logged but short of 8, so it isn't done. Junk food 1 means you had some, "
+             "which breaks that habit's 'avoid' streak."),
+        ],
+    },
+    {
+        "sheet": "Daily",
+        "about": "Your mood from 1 (low) to 5 (great), plus the numbers you track. Leave any cell blank.",
+        "rows": [
+            ([D(2027, 1, 12), 4, None, 168.2, 9400], "A good day (4 of 5). Weight and steps logged; Balance is optional and left blank."),
+            ([D(2027, 1, 13), 3, None, None, 6200], "An okay day. No weigh-in, so Weight stays blank."),
+        ],
+    },
+    {
+        "sheet": "Transactions",
+        "about": "Money in and out. Type is expense, income or transfer; Amount is a plain positive number.",
+        "rows": [
+            ([D(2027, 1, 12), "expense", 54.20, "Groceries", "Checking", None, None, "Weekly shop"],
+             "An everyday expense: 54.20 spent on Groceries from the Checking account. It counts towards this "
+             "month's Groceries budget."),
+            ([D(2027, 1, 15), "income", 3200, "Salary", "Checking", None, None, "January pay"],
+             "Income: money coming in. It isn't spending, so it doesn't touch your budgets."),
+            ([D(2027, 1, 15), "transfer", 500, None, "Checking", "Savings", None, "Monthly saving"],
+             "A transfer between two of your own accounts: from Account (Checking) to To account (Savings). "
+             "No category, and it isn't spending."),
+            ([D(2027, 1, 16), "expense", 48, "Eating out", "Checking", None, "Yes", "Dinner, Sam pays me back"],
+             "Get back = Yes: you paid, but Sam will pay you back. It isn't counted as your spending. Add it to "
+             "Owed to me if you want to keep track of it."),
+        ],
+    },
+    {
+        "sheet": "Owed to me",
+        "about": "Money other people owe you. Fill in Settled (a date) once it's all paid back.",
+        "rows": [
+            ([D(2027, 1, 5), "Sam", "lent", "Concert ticket", 60, D(2027, 1, 31), "Checking"],
+             "You lent Sam 60 from Checking, to be paid back by 31 Jan. Settled is blank, so all 60 is still owed."),
+            ([D(2027, 1, 8), "Priya", "lent", "Taxi to the airport", 40],
+             "You lent Priya 40. She has paid back 15 so far (see Owed payments below), so 25 is still owed."),
+        ],
+    },
+    {
+        "sheet": "Owed payments",
+        "about": "Money you've been paid back, one row per payment.",
+        "rows": [
+            ([D(2027, 1, 12), None, "Priya", 15, "Checking", "First half"],
+             "Priya paid back 15 into Checking. Owed id is blank: the payment is matched to her Owed to me row by "
+             "Who. (If someone owes you twice, give each row an id of your own and type it here.)"),
+        ],
+    },
+    {
+        "sheet": "Tasks",
+        "about": "Your plan for a day: time blocks, and the tasks inside them. Start and End are 24-hour times.",
+        "rows": [
+            ([D(2027, 1, 12), "Morning focus", "08:30", "10:30", "Finish the quarterly report", "Yes"],
+             "A block from 08:30 to 10:30 with one task in it, finished (Done = Yes)."),
+            ([D(2027, 1, 12), "Morning focus", "08:30", "10:30", "Reply to Priya's email"],
+             "Same Date, Block, Start and End, so it's a second task in the same block. Not done yet."),
+            ([D(2027, 1, 12), "Errands", "17:30", "18:00", "Pick up the dry cleaning"],
+             "Another block later in the day."),
+        ],
+    },
+    {
+        "sheet": "Weekly tasks",
+        "about": "A to-do list for the week, sorted into the Weekly groups from Setup.",
+        "rows": [
+            ([D(2027, 1, 10), "Big tasks", "Plan the team offsite", "Yes"],
+             "Week start is the Sunday the week begins (a Monday if you set weekStart to mon). Done this week."),
+            ([D(2027, 1, 10), "Small tasks", "Book a dentist appointment"], "Still to do this week."),
+            ([D(2027, 1, 10), "Personal", "Call Grandma on Sunday"], "Groups keep the list tidy: Big tasks, Small tasks, Admin, Personal."),
+        ],
+    },
+    {
+        "sheet": "Journal",
+        "about": "A few lines a day, if you like.",
+        "rows": [
+            ([D(2027, 1, 12), "Good focus this morning. Dinner with the family, early night."], "One row per day: the date and your note."),
+            ([D(2027, 1, 13), "Tired after a short night. Skipped the gym."], "Write as much or as little as you want."),
+        ],
+    },
+    {
+        "sheet": "Setup",
+        "about": "The lists behind the dropdowns. The starter set is already there; add a row to add something.",
+        "rows": [
+            (["Time category", "Gardening", "#bbf7d0"],
+             "A new time category for the Hours dropdown. Color is a colour code. (Hours won't colour it until you "
+             "add a conditional formatting rule.)"),
+            (["Habit", "Stretch", None, "build", 1],
+             "A new habit to build, done once a day (Target 1). Also add a column headed Stretch on Habits."),
+            (["Money category", "Groceries", "#fecaca", "expense", None, None, None, 400],
+             "A Monthly budget of 400 on Groceries: the Dashboard shows a bar of this month's spending against it."),
+        ],
+    },
+    {
+        "sheet": "Accounts",
+        "about": "Your accounts, with today's balance. Optional, but Transactions can then pick them.",
+        "rows": [
+            (["Checking", "bank", 1250], "Your everyday bank account."),
+            (["Savings", "savings", 4000], "A savings account; transfers can move money into it."),
+            (["Visa", "credit_card", 320], "For a credit card, Balance is what you owe on it."),
+        ],
+    },
+]
+
+EX_NOTE_COL, EX_FIRST_COL = 2, 3  # B: what the row means; the tab's own columns start at C
+
+
+def build_examples(ws) -> None:
+    ws.sheet_properties.tabColor = "FDE68A"
+    ws.sheet_view.showGridLines = False
+    ws.column_dimensions["A"].width = 2
+    ws.column_dimensions["B"].width = 46
+    ws.column_dimensions["C"].width = 12
+    for i in range(4, 4 + 48):
+        ws.column_dimensions[col(i)].width = 9.5
+    ws["B1"] = "Examples only. Nothing on this sheet is counted on the Dashboard or brought into the app."
+    ws["B1"].font = font(size=13, bold=True, color=BANNER_INK)
+    ws["B1"].fill = fill(BANNER_FILL)
+    ws.row_dimensions[1].height = 26
+    ws["B2"] = ("Each block shows a tab's exact header row with a few made-up rows, and a note on what each row means. "
+                "Type your own rows on the real tabs.")
+    ws["B2"].font = font(size=10, color=SOFT_INK, italic=True)
+    r = 4
+    wrap = Alignment(wrap_text=True, vertical="top")
+    for ex in EXAMPLES:
+        headers = header_of(ex["sheet"])
+        ws.cell(row=r, column=2, value=ex["sheet"]).font = font(size=13, bold=True)
+        ws.cell(row=r, column=2).border = BOTTOM
+        ws.row_dimensions[r].height = 22
+        ws.cell(row=r + 1, column=2, value=ex["about"]).font = font(size=10, color=SOFT_INK)
+        r += 2
+        note_head = ws.cell(row=r, column=EX_NOTE_COL, value="What this row means")
+        note_head.font = font(size=9, bold=True, italic=True, color=SOFT_INK)
+        note_head.fill = fill(MUTED_FILL)
+        note_head.border = BOTTOM
+        for i, h in enumerate(headers):
+            c = ws.cell(row=r, column=EX_FIRST_COL + i, value=h)
+            muted = h in MUTED_COLS
+            c.font = font(size=9, bold=True, color=MUTED_INK if muted else INK)
+            c.fill = fill(MUTED_FILL if muted else HEADER_FILL)
+            c.border = BOTTOM
+            c.alignment = Alignment(wrap_text=True, vertical="center",
+                                    horizontal="center" if ex["sheet"] == "Hours" and i else "left")
+        ws.row_dimensions[r].height = 26
+        r += 1
+        for values, meaning in ex["rows"]:
+            n = ws.cell(row=r, column=EX_NOTE_COL, value=meaning)
+            n.font = font(size=9, italic=True, color=SOFT_INK)
+            n.alignment = wrap
+            lines = math.ceil(len(meaning) / 52)
+            for i, v in enumerate(values):
+                h = headers[i]
+                c = ws.cell(row=r, column=EX_FIRST_COL + i, value=v)
+                c.font = font(size=9 if ex["sheet"] != "Hours" else 8)
+                c.alignment = Alignment(wrap_text=True, vertical="top",
+                                        horizontal="center" if ex["sheet"] == "Hours" and i else None)
+                if h in DATE_COLS and isinstance(v, dt.date):
+                    c.number_format = DATE_FMT
+                elif h in AMOUNT_COLS and isinstance(v, (int, float)):
+                    c.number_format = MONEY_FMT
+                if ex["sheet"] == "Hours" and i and slot_colour(v):
+                    c.fill = fill(slot_colour(v))
+                if h == "Color" and v:
+                    c.fill = fill(v)
+                if isinstance(v, str):
+                    width = 12 if i == 0 else 9.5
+                    lines = max(lines, math.ceil(len(v) / (width * 1.15)))
+            ws.row_dimensions[r].height = max(16, 12.5 * lines + 4)
+            r += 1
+        r += 2
+
+
+# ---------------------------------------------------------------------------------------------
+# The example workbook: two weeks of made-up data, 1 to 14 January 2027
+# ---------------------------------------------------------------------------------------------
+
+EXAMPLE_TODAY = dt.date(2027, 1, 14)
+EXAMPLE_DAYS = [dt.date(2027, 1, d) for d in range(1, 15)]
+
+
+def example_hours(day: dt.date) -> list[str]:
+    wd = day.weekday()  # Mon 0 .. Sun 6
+    if wd >= 5 or day == dt.date(2027, 1, 1):  # weekends and New Year's Day
+        sat = wd == 5
+        return day_of_slots([
+            ("00:00", "08:00", "Sleep"), ("08:00", "09:00", "Food + Family"),
+            ("09:00", "10:30", "Exercise" if sat else "Chores"), ("10:30", "12:00", "Chores" if sat else "Hobbies"),
+            ("12:00", "13:00", "Food"), ("13:00", "16:00", "Friends" if sat else "Family"), ("16:00", "18:00", "Rest"),
+            ("18:00", "19:00", "Partner" if sat else "Learning"), ("19:00", "20:00", "Food + Family"),
+            ("20:00", "22:30", "Partner" if sat else "Rest"), ("22:30", "23:30", "Rest"), ("23:30", "24:00", "Sleep"),
+        ])
+    wake = {0: "06:30", 1: "06:00", 2: "06:30", 3: "07:00", 4: "06:30"}[wd]
+    gym = wd in (0, 2, 4)
+    return day_of_slots([
+        ("00:00", wake, "Sleep"), (wake, "07:30", "Getting ready"), ("07:30", "08:30", "Commute/Travel"),
+        ("08:30", "10:30", "Deep work"),
+        *([("10:30", "12:00", "Meetings")] if wd in (1, 3) else [("10:30", "11:30", "Meetings"), ("11:30", "12:00", "Work")]),
+        ("12:00", "13:00", "Food + Friends" if wd == 4 else "Food"),
+        *([("13:00", "15:00", "Work"), ("15:00", "16:00", "Learning"), ("16:00", "17:00", "Work")] if wd == 2
+          else [("13:00", "17:00", "Work")]),
+        ("17:00", "18:00", "Commute/Travel"), ("18:00", "19:00", "Exercise" if gym else "Chores"),
+        ("19:00", "20:00", "Food + Family"), ("20:00", "21:00", "Family"),
+        ("21:00", "22:30", "Hobbies" if wd == 3 else "Rest"), ("22:30", "23:00", "Getting ready"), ("23:00", "24:00", "Sleep"),
+    ])
+
+
+# Habits columns: Exercise, Meditate, Drink water, Read, Junk food
+EXAMPLE_WATER = [6, 8, 7, 9, 8, 8, 5, 8, 8, 7, 8, 9, 8, 6]
+EXAMPLE_READ = {3, 5, 7, 10, 11, 12, 13, 14}
+EXAMPLE_JUNK = {2, 9}
+EXAMPLE_MOOD = [4, 3, 4, 3, 4, 4, 2, 4, 5, 4, 3, 4, 4, 5]
+EXAMPLE_STEPS = [6200, 8100, 5400, 9800, 7600, 10400, 6900, 11200, 12800, 5100, 9900, 8700, 10300, 7400]
+
+EXAMPLE_BUDGETS = {"Groceries": 400, "Eating out": 120, "Transport": 150, "Rent/Bills": 1600, "Shopping": 200,
+                   "Health": 80, "Entertainment": 100, "Other": 100}
+EXAMPLE_ACCOUNTS = [("Checking", "bank", 2140.55), ("Savings", "savings", 5500), ("Cash", "cash", 60),
+                    ("Visa", "credit_card", 245.30)]
+J = lambda d: dt.date(2027, 1, d)  # noqa: E731
+# Date, Type, Amount, Category, Account, To account, Get back, Note
+EXAMPLE_TX = [
+    (J(1), "expense", 1450, "Rent/Bills", "Checking", None, None, "January rent"),
+    (J(1), "income", 3200, "Salary", "Checking", None, None, "Pay"),
+    (J(2), "transfer", 500, None, "Checking", "Savings", None, "Monthly saving"),
+    (J(2), "expense", 86.40, "Groceries", "Checking", None, None, "Big shop"),
+    (J(3), "expense", 32.50, "Eating out", "Visa", None, None, "Brunch"),
+    (J(4), "expense", 30, "Transport", "Checking", None, None, "Bus pass top-up"),
+    (J(5), "expense", 25, "Health", "Visa", None, None, "Pharmacy"),
+    (J(5), "expense", 60, "Entertainment", "Visa", None, None, "Concert ticket"),
+    (J(6), "transfer", 80, None, "Checking", "Cash", None, "Cash machine"),
+    (J(6), "expense", 54.20, "Groceries", "Checking", None, None, "Weekly shop"),
+    (J(7), "expense", 18.75, "Eating out", "Cash", None, None, "Lunch out"),
+    (J(8), "expense", 46, "Eating out", "Visa", None, None, "Dinner with Priya"),
+    (J(9), "expense", 71.15, "Groceries", "Checking", None, None, "Weekly shop"),
+    (J(9), "expense", 39.99, "Shopping", "Visa", None, None, "Running shoes"),
+    (J(10), "expense", 27.80, "Eating out", "Visa", None, None, "Takeaway"),
+    (J(10), "income", 120, "Other income", "Cash", None, None, "Sold the old bike"),
+    (J(11), "expense", 45, "Transport", "Visa", None, None, "Fuel"),
+    (J(11), "expense", 15.99, "Entertainment", "Visa", None, None, "Streaming"),
+    (J(12), "expense", 14.50, "Eating out", "Cash", None, None, "Coffee and cake"),
+    (J(13), "expense", 48.90, "Groceries", "Checking", None, None, "Weekly shop"),
+    (J(13), "expense", 64, "Eating out", "Visa", None, "Yes", "Team dinner, work pays me back"),
+    (J(14), "expense", 22, "Eating out", "Cash", None, None, "Lunch with Sam"),
+    (J(14), "expense", 12.60, "Other", "Cash", None, None, "Birthday card and stamps"),
+]
+EXAMPLE_OWED = [
+    (J(5), "Sam", "lent", "Concert ticket", 60, J(31), "Checking"),
+    (J(8), "Priya", "lent", "Taxi to the airport", 40, None, None),
+]
+EXAMPLE_PAYMENTS = [(J(12), None, "Priya", 15, "Checking", "First half")]
+# Date, Block, Start, End, Task, Done
+EXAMPLE_TASKS = [
+    (J(13), "Morning focus", "08:30", "10:30", "Draft the quarterly report", "Yes"),
+    (J(13), "Morning focus", "08:30", "10:30", "Review Priya's slides", "Yes"),
+    (J(13), "Errands", "17:30", "18:00", "Post the parcel", "Yes"),
+    (J(14), "Morning focus", "08:30", "10:30", "Finish the quarterly report", "Yes"),
+    (J(14), "Morning focus", "08:30", "10:30", "Reply to Sam about the weekend", None),
+    (J(14), "Evening", "20:00", "21:00", "Plan next week's meals", None),
+]
+# Week start, Group, Task, Done
+EXAMPLE_WEEKLY = [
+    (J(3), "Big tasks", "Set up the new budget", "Yes"),
+    (J(3), "Small tasks", "Renew the bus pass", "Yes"),
+    (J(3), "Personal", "Book a haircut", "Yes"),
+    (J(10), "Big tasks", "Quarterly report", None),
+    (J(10), "Big tasks", "Plan the team offsite", "Yes"),
+    (J(10), "Small tasks", "Book a dentist appointment", None),
+    (J(10), "Admin", "File the expense claim for the team dinner", None),
+    (J(10), "Personal", "Call Grandma", "Yes"),
+]
+EXAMPLE_JOURNAL = [
+    (J(1), "New year, fresh start. Long walk with the family and an early night."),
+    (J(5), "Back into the routine. The gym felt hard but good."),
+    (J(9), "Big shop, new running shoes, too many snacks."),
+    (J(13), "Team dinner ran late. Good chat with Priya about the offsite."),
+]
+
+
+def add_example_data(wb: Workbook) -> None:
+    banner(wb["Dashboard"]["B3"])
+    wb["Dashboard"].merge_cells("B3:M3")
+    wb["Dashboard"].row_dimensions[3].height = 30
+    wb["Dashboard"]["C4"] = EXAMPLE_TODAY  # pinned, so every section has something to show
+    wb["Dashboard"]["D4"] = "(example date)"
+    wb["Dashboard"]["D4"].font = font(size=9, italic=True, color=SOFT_INK)
+    hours, habits, daily = wb["Hours"], wb["Habits"], wb["Daily"]
+    for i, day in enumerate(EXAMPLE_DAYS):
+        r = 2 + (day - dt.date(YEAR, 1, 1)).days
+        for slot, label in enumerate(example_hours(day)):
+            hours.cell(row=r, column=2 + slot, value=label)
+        d = day.day
+        exercised = "Exercise" in example_hours(day)
+        for c, v in enumerate([1 if exercised else None, 1 if d != 2 else None, EXAMPLE_WATER[i],
+                               1 if d in EXAMPLE_READ else None, 1 if d in EXAMPLE_JUNK else None], start=2):
+            habits.cell(row=r, column=c, value=v)
+        daily.cell(row=r, column=2, value=EXAMPLE_MOOD[i])
+        if day.weekday() in (0, 3, 5) or d == 1:  # weigh-ins on Mondays, Thursdays and Saturdays
+            daily.cell(row=r, column=4, value=round(171.0 - 0.18 * i, 1))
+        daily.cell(row=r, column=5, value=EXAMPLE_STEPS[i])
+    setup = wb["Setup"]
+    for r in range(2, SETUP_LAST):
+        if setup.cell(row=r, column=1).value == "Money category" and setup.cell(row=r, column=2).value in EXAMPLE_BUDGETS:
+            setup.cell(row=r, column=8, value=EXAMPLE_BUDGETS[setup.cell(row=r, column=2).value])
+    for row in EXAMPLE_ACCOUNTS:
+        wb["Accounts"].append(row)
+    for row in EXAMPLE_TX:
+        wb["Transactions"].append(list(row))
+    for row in EXAMPLE_OWED:
+        wb["Owed to me"].append(list(row))
+    for row in EXAMPLE_PAYMENTS:
+        wb["Owed payments"].append(list(row))
+    for row in EXAMPLE_TASKS:
+        wb["Tasks"].append(list(row))
+    for row in EXAMPLE_WEEKLY:
+        wb["Weekly tasks"].append(list(row))
+    for row in EXAMPLE_JOURNAL:
+        wb["Journal"].append(list(row))
+    for name in ("Transactions", "Owed to me", "Owed payments", "Weekly tasks", "Journal", "Accounts"):
+        ws = wb[name]
+        headers = header_of(name)
+        for line in ws.iter_rows(min_row=2):
+            for cell in line:
+                h = headers[cell.column - 1]
+                if h in DATE_COLS and isinstance(cell.value, dt.date):
+                    cell.number_format = DATE_FMT
+                elif h in AMOUNT_COLS and isinstance(cell.value, (int, float)):
+                    cell.number_format = MONEY_FMT
+    for line in wb["Tasks"].iter_rows(min_row=2, max_col=1):
+        line[0].number_format = DATE_FMT
+
+
+# ---------------------------------------------------------------------------------------------
+
+
+def build(sample: bool = False, example: bool = False) -> Workbook:
     wb = Workbook()
     start = wb.active
     start.title = "Start here"
-    build_start(start)
+    build_start(start, example=example)
+    build_examples(wb.create_sheet("Examples"))
     dash = wb.create_sheet("Dashboard")
     sheets = build_data_sheets(wb)
     fill_preferences(sheets["Preferences"])
@@ -948,6 +1375,8 @@ def build(sample: bool = False) -> Workbook:
     build_dashboard(dash)
     if sample:
         add_sample_rows(wb)
+    if example:
+        add_example_data(wb)
     for ws in wb.worksheets:
         ws.sheet_view.zoomScale = 100
     wb.active = 0
@@ -955,7 +1384,7 @@ def build(sample: bool = False) -> Workbook:
 
 
 def add_sample_rows(wb: Workbook) -> None:
-    """A few rows typed the way a person would, with Today fixed at Wed 6 Jan 2027 (week from Sun 3 Jan)."""
+    """A few edge-case rows (wrong case, trailing spaces, ticks), with Today fixed at Wed 6 Jan 2027."""
     wb["Dashboard"]["C4"] = dt.date(2027, 1, 6)
     hours = wb["Hours"]  # row 2 is 2027-01-01, so 2027-01-0d is row d + 1
     for c in range(2 + 36, 2 + 48):   # 5 Jan 18:00-23:30 asleep (6 h)
@@ -1017,14 +1446,15 @@ def save(wb: Workbook, path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sample", metavar="OUT", help="write a copy with a few sample rows to OUT instead")
+    ap.add_argument("--sample", metavar="OUT", help="write a copy with a few edge-case rows to OUT instead")
     args = ap.parse_args()
     if args.sample:
         save(build(sample=True), args.sample)
         print(f"wrote {args.sample}")
-    else:
-        save(build(), OUT)
-        print(f"wrote {OUT.relative_to(ROOT)}")
+        return
+    for path, example in ((OUT, False), (EXAMPLE_OUT, True)):
+        save(build(example=example), path)
+        print(f"wrote {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
