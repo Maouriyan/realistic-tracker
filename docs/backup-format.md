@@ -47,7 +47,7 @@ One row per setup item, grouped by `Type`, each group in `Order`.
 49 columns: `Date`, then one column per half-hour, 48 in all. One row per day **that has any data**. A cell holds a time category's label, or several joined by ` + ` (for example `Food + Family`) when the half-hour has more than one. Several labels are written in the categories' `Order`; the order doesn't matter when importing. Blank cells are empty half-hours. A label that isn't in Setup creates a time category.
 
 ### Habits — `Date, <one column per habit>`
-`Date`, then one column per habit, headed by the habit's label, in Setup `Order` (archived habits included). The cell is the count for that day (`1` = done for a simple habit; `0` is a logged zero, blank is nothing logged). One row per day with any habit entry.
+`Date`, then one column per habit, headed by the habit's label, in Setup `Order` (archived habits included). The cell is the count for that day (`1` = done for a simple habit; `0` is a logged zero, blank is nothing logged). On import a tick (`Yes`, `y`, `true`, `x`, `✓` or a TRUE cell) also counts as `1`, and a FALSE cell (an unticked checkbox) as blank. One row per day with any habit entry.
 If a habit's label would repeat an earlier header (a habit called `Date`, say), that header gets ` (2)`, ` (3)`, ... appended so headers never repeat. Columns are matched by header text, in any order: run `habitHeaders` over the labels of the file's own Habit rows in Setup to get the expected headers (this covers the ` (2)` case). Any other header is an unknown habit label and creates a new habit.
 
 ### Daily — `Date, Mood, Balance, <one column per metric>`

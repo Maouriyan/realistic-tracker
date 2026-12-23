@@ -96,6 +96,18 @@ describe("parseWorkbook leniency", () => {
     expect(snapshot.accounts.map((a) => a.archived)).toEqual([...yes.map(() => true), ...no.map(() => false)]);
   });
 
+  it("reads a habit tick (Yes, x, ✓, TRUE) as a count of 1; FALSE is nothing logged", () => {
+    const wb = book({
+      Habits: [["Date", "Read", "Walk", "Swim", "Run", "Yoga"], ["2026-12-21", "Yes", "x", "✓", true, false], ["2026-12-22", 3, null, "no", null, null]],
+    });
+    const { snapshot, errors } = parseWorkbook(wb);
+    const label = new Map(snapshot.habits.map((h) => [h.id, h.label]));
+    expect(snapshot.habitLogs.map((l) => [l.date, label.get(l.habitId), l.count]).sort()).toEqual([
+      ["2026-12-21", "Read", 1], ["2026-12-21", "Run", 1], ["2026-12-21", "Swim", 1], ["2026-12-21", "Walk", 1], ["2026-12-22", "Read", 3],
+    ]);
+    expect(errors).toEqual([expect.objectContaining({ sheet: "Habits", row: 3, column: "Swim", message: expect.stringContaining('"no"') })]);
+  });
+
   it("anything else in a yes/no column is an issue naming the sheet, row and column", () => {
     const wb = book({ Accounts: [["Name", "Kind", "Balance", "Archived"], ["A", "bank", 1, "maybe"]] });
     expect(parseWorkbook(wb).errors).toEqual([

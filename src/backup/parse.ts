@@ -215,7 +215,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParseResult {
     const date = rec.date("Date", true);
     if (!date) continue;
     for (const [header, habitId] of habitColumns) {
-      const count = rec.num(header);
+      const count = rec.count(header);
       if (count !== null) add("habitLogs", rec, { id: habitLogId(date, habitId), date, habitId, count, ...noStamps }, true);
     }
   }
@@ -640,6 +640,18 @@ class Rec {
       return null;
     }
     return n;
+  }
+
+  /**
+   * A habit count: a number, or a tick (yes, y, true, x or ✓, or a TRUE cell) for 1, as people type
+   * in a spreadsheet. FALSE (an unticked checkbox) is blank. Anything else goes through num().
+   */
+  count(col: string): number | null {
+    const c = this.cell(col);
+    if (isBlank(c)) return null;
+    if (c!.t === "b") return c!.v === true ? 1 : null;
+    if (c!.t === "s" && /^(yes|y|true|x|✓)$/i.test(String(c!.v).trim())) return 1;
+    return this.num(col);
   }
 
   date(col: string, required: boolean): string | null {
