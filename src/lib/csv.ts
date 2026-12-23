@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { getFileSaver } from "@/lib/platform";
 /** A cell that a spreadsheet would run as a formula gets a leading ' so it stays text. */
 const FORMULA_START = /^[=+\-@]/;
 
@@ -26,8 +28,15 @@ export function toCSV(rows: Record<string, unknown>[]): string {
   return lines.join("\r\n");
 }
 
-/** Saves `data` as a file through a temporary link click. */
+/** Saves `data` as a file through a temporary link click (Claude's save prompt in the artifact build). */
 export function downloadFile(name: string, data: BlobPart, mime: string): void {
+  const saver = getFileSaver();
+  if (saver) {
+    void saver(new Blob([data], { type: mime }), name).catch((err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "The file couldn't be saved.");
+    });
+    return;
+  }
   const url = URL.createObjectURL(new Blob([data], { type: mime }));
   const a = document.createElement("a");
   a.href = url;

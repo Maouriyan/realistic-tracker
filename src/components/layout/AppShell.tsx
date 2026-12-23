@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
+import { SaveErrorBanner, SyncIndicator } from "@/artifact/SyncStatus";
 import { BackupBanner } from "@/components/layout/BackupBanner";
 import { APP_NAME, NAV_ITEMS } from "@/components/layout/nav";
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/data/hooks";
+import { IS_ARTIFACT } from "@/lib/platform";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 /** The app's mark: the same ring as the app icon. */
@@ -67,6 +69,11 @@ export function AppShell() {
           <span className="truncate">{appName}</span>
         </div>
         <NavLinks />
+        {IS_ARTIFACT && (
+          <div className="mt-auto px-2">
+            <SyncIndicator />
+          </div>
+        )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-2 border-b border-border p-3 md:hidden">
@@ -86,8 +93,14 @@ export function AppShell() {
           </Sheet>
           <Logo />
           <span className="font-semibold">{appName}</span>
+          {IS_ARTIFACT && (
+            <div className="ml-auto">
+              <SyncIndicator compact />
+            </div>
+          )}
         </header>
         <main className="flex-1 p-4 md:p-6">
+          {IS_ARTIFACT && <SaveErrorBanner />}
           <BackupBanner />
           <Outlet />
         </main>

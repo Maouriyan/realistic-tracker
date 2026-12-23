@@ -17,6 +17,7 @@ It runs in your browser and keeps everything on your device. There is no account
 - [Your data and privacy](#your-data-and-privacy)
 - [Back up and move devices](#back-up-and-move-devices)
 - [Prefer a spreadsheet? The Excel template](#prefer-a-spreadsheet-the-excel-template)
+- [Use it inside Claude](#use-it-inside-claude)
 - [Make it yours](#make-it-yours)
 - [Questions](#questions)
 - [Host your own copy (optional)](#host-your-own-copy-optional)
@@ -145,6 +146,14 @@ If you'd rather keep everything in a spreadsheet, there's a free Excel version o
 
 ---
 
+## Use it inside Claude
+
+You can also keep Realistic Tracker in your own **Claude** account, as an artifact. You paste one prompt into Claude once, and you get your own private copy of the tracker. Its data is saved in your Claude account where only you can read it, and it's there on every device where you use Claude.
+
+Steps, and the prompt to paste: [`docs/claude-artifact.md`](docs/claude-artifact.md).
+
+---
+
 ## Make it yours
 
 Everything in **Settings** can be changed:
@@ -253,6 +262,23 @@ excel/.venv/bin/python excel/build_template.py
 ```
 
 `--sample OUT` writes a copy with a few example rows (and Today fixed at 6 Jan 2027) for checking the Dashboard; don't commit it. The data sheets must stay free of formulas, because the app reads cached cell values: formulas belong on Dashboard and the hidden Lists sheet.
+
+### Claude artifact build
+
+```sh
+npm run build:artifact    # dist-artifact/: app.js, app.css, index.html, loader.html, PROMPT.md, package/
+npm run pack:artifact     # builds, then checks what the npm package would contain (npm pack --dry-run)
+npm run test:artifact     # end-to-end tests of the artifact build against a stand-in for Claude's runtime
+```
+
+- **How the build works:** the same app with a different storage adapter (`src/data/claudeDbAdapter.ts`). It saves into the artifact's `db` capability, under the viewer's private `data/users/<id>` path. `src/lib/platform.ts` holds the few other differences: file saving and wording.
+- **Who it's for:** each buyer publishes `loader.html` as their own artifact (`artifact/PROMPT.md` asks Claude to do it). It loads `app.js` and `app.css` from jsDelivr, which serves them from the npm package `realistic-tracker`.
+- **Publishing a new version:**
+  1. Bump `version` in `package.json`.
+  2. Run `npm run build:artifact`, then `cd dist-artifact/package && npm publish`.
+  3. Commit the regenerated `artifact/PROMPT.md`.
+
+  Existing copies stay on the version they were made with.
 
 ### Screenshots
 

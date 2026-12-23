@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -8,9 +8,12 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 const { version } = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf8")) as { version: string };
 
-// The two release targets are selected with `--mode`: `vite build --mode hosted | single`.
+// The release targets are selected with `--mode`: `vite build --mode hosted | single | artifact`.
 // Any other mode (dev server, Vitest) is "dev": no CSP tag, no service worker.
-type Target = "hosted" | "single" | "dev";
+// "artifact" is the Claude artifact build (src/artifact/): one ES module app.js plus app.css in
+// dist-artifact/, loaded by the small pages scripts/artifact-pages.mjs writes. Claude's own
+// content policy applies there, so it has no CSP tag, no service worker and no HTML of its own.
+type Target = "hosted" | "single" | "artifact" | "dev";
 
 // --primary (oklch(0.52 0.095 215)) as hex, for the manifest and theme-color. Same value scripts/make-icons.mjs paints.
 const PRIMARY = "#00768b";
@@ -18,7 +21,7 @@ const PRIMARY = "#00768b";
 // Content-Security-Policy per target, delivered as a <meta> tag. dist/_headers (scripts/assemble-dist.mjs) reads
 // the tag back out of the built HTML and sends the identical policy as a header, so the two cannot drift.
 // Inline styles are needed by Radix/Recharts positioning; the single file also inlines its scripts.
-const CSP: Record<Exclude<Target, "dev">, string> = {
+const CSP: Record<Exclude<Target, "dev" | "artifact">, string> = {
   hosted: [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
     "font-src 'self' data:", "connect-src 'self'", "worker-src 'self' blob:", "manifest-src 'self'",
@@ -37,7 +40,7 @@ function targetHtml(target: Target): Plugin {
       order: "pre",
       // Plain string injection: Vite's tag serializer would HTML-escape the quotes inside the CSP value.
       handler(html) {
-        if (target === "dev") return html;
+        if (target === "dev" || target === "artifact") return html;
         const tags = [
           `<meta http-equiv="Content-Security-Policy" content="${CSP[target]}" />`,
           `<meta name="theme-color" content="${PRIMARY}" />`,
@@ -63,7 +66,35 @@ const APP_BASE = `${SITE_BASE}app/`;
 const HOSTED_URL = process.env.SITE_URL ? `${process.env.SITE_URL.replace(/\/$/, "")}/app/` : "https://realistic-tracker.pages.dev/app/";
 
 export default defineConfig(({ mode }) => {
-  const target: Target = mode === "hosted" || mode === "single" ? mode : "dev";
+  const target: Target = mode === "hosted" || mode === "single" || mode === "artifact" ? mode : "dev";
+  const define = {
+    __APP_VERSION__: JSON.stringify(version),
+    __HOSTED_URL__: JSON.stringify(HOSTED_URL),
+    "import.meta.env.VITE_TARGET": JSON.stringify(target),
+  };
+  if (target === "artifact") {
+    return {
+      base: "./",
+      publicDir: false,
+      plugins: [react(), tailwindcss()],
+      define,
+      resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
+      build: {
+        outDir: "dist-artifact",
+        emptyOutDir: true,
+        // Fonts and images go inside app.css / app.js: the page may load only its own files.
+        assetsInlineLimit: 100_000_000,
+        cssCodeSplit: false,
+        modulePreload: false,
+        chunkSizeWarningLimit: 4000,
+        rolldownOptions: {
+          input: path.resolve(import.meta.dirname, "src/artifact/main.tsx"),
+          // One module: parts loaded on demand elsewhere (backup, imports) are inlined here.
+          output: { format: "es", entryFileNames: "app.js", assetFileNames: "app[extname]", codeSplitting: false },
+        },
+      },
+    } satisfies UserConfig;
+  }
   return {
     base: target === "hosted" ? APP_BASE : target === "single" ? "./" : "/",
     publicDir: target === "single" ? false : "public",
@@ -98,11 +129,7 @@ export default defineConfig(({ mode }) => {
         : []),
       ...(target === "single" ? [viteSingleFile({ outputFileName: "realistic-tracker.html" })] : []),
     ],
-    define: {
-      __APP_VERSION__: JSON.stringify(version),
-      __HOSTED_URL__: JSON.stringify(HOSTED_URL),
-      "import.meta.env.VITE_TARGET": JSON.stringify(target),
-    },
+    define,
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
     build: {
       // hosted -> dist/app/ ; single -> dist/realistic-tracker.html (beside it, so it must not empty dist/)

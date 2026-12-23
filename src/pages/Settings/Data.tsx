@@ -15,6 +15,7 @@ import { useAdapter, useDerived, useFormatters, useSettings } from "@/data/hooks
 import { runWrite } from "@/data/mutate";
 import { deleteImportBatch, listImportBatches, type ImportBatch } from "@/data/repo/bankImport";
 import { loadChunk } from "@/lib/chunks";
+import { COPY } from "@/lib/platform";
 
 const RESET_WORD = "RESET";
 
@@ -26,7 +27,7 @@ function ResetDialog({ open, onOpenChange, onReset }: { open: boolean; onOpenCha
         <AlertDialogHeader>
           <AlertDialogTitle>Delete everything?</AlertDialogTitle>
           <AlertDialogDescription>
-            This deletes all your data in this browser and takes you back to setup. Back up first if you might want it
+            This deletes all your data in {COPY.here} and takes you back to setup. Back up first if you might want it
             again. Type {RESET_WORD} to confirm.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -154,7 +155,7 @@ export function Data() {
 
       <section aria-label="Reset" className="space-y-2">
         <h3 className="font-medium">Reset</h3>
-        <p className="text-sm text-muted-foreground">Delete everything in this browser and start over.</p>
+        <p className="text-sm text-muted-foreground">Delete everything in {COPY.here} and start over.</p>
         <Button variant="destructive" onClick={() => setResetOpen(true)}>Reset everything…</Button>
       </section>
 
