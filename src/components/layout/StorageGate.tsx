@@ -4,8 +4,15 @@ import { Button } from "@/components/ui/button";
 import { StorageUnavailableError } from "@/data/adapter";
 import { useAdapter } from "@/data/hooks";
 import { StoragePersistedContext } from "@/data/persistence";
+import { useLoadProgress } from "@/artifact/syncStore";
+import { IS_ARTIFACT } from "@/lib/platform";
 
-type State = { kind: "loading" } | { kind: "ready" } | { kind: "refused" } | { kind: "error"; message: string };
+type State =
+  | { kind: "loading" }
+  | { kind: "ready" }
+  | { kind: "refused" }
+  | { kind: "unreachable"; message: string }
+  | { kind: "error"; message: string };
 
 const HOSTED_URL = __HOSTED_URL__;
 const onHostedSite = () => typeof location !== "undefined" && location.origin === new URL(HOSTED_URL).origin;
@@ -41,6 +48,12 @@ function RestoreAction({ storageUsable, onRestored }: { storageUsable: boolean; 
   );
 }
 
+/** Loading in the artifact build reads every saved document first; say how far it has got. */
+function ArtifactLoading() {
+  const docs = useLoadProgress();
+  return <p role="status">{docs > 0 ? `Loading your saved data… (${docs} parts so far)` : "Loading your saved data…"}</p>;
+}
+
 function Screen({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
@@ -74,6 +87,8 @@ export function StorageGate({ children }: { children: ReactNode }) {
       (err: unknown) => {
         if (cancelled) return;
         if (err instanceof StorageUnavailableError) setState({ kind: "refused" });
+        // The artifact build's storage (claudeDbAdapter) didn't answer: nothing was loaded or changed.
+        else if (IS_ARTIFACT && err instanceof Error && err.name === "DbUnreachableError") setState({ kind: "unreachable", message: err.message });
         else setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
       },
     );
@@ -89,8 +104,17 @@ export function StorageGate({ children }: { children: ReactNode }) {
   if (state.kind === "loading") {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
-        <p>Loading…</p>
+        {IS_ARTIFACT ? <ArtifactLoading /> : <p>Loading…</p>}
       </main>
+    );
+  }
+  if (state.kind === "unreachable") {
+    return (
+      <Screen title="Can't reach your saved data yet">
+        <p>{state.message} Nothing was changed, and your data is safe in your Claude account.</p>
+        <p>Check your connection, then try again.</p>
+        <Button onClick={retry}>Retry</Button>
+      </Screen>
     );
   }
   if (state.kind === "refused") {

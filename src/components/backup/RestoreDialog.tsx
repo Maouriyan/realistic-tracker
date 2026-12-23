@@ -12,6 +12,7 @@ import type { TableName } from "@/data/schema";
 import type { RestoreIssue, RestoreMode, RestorePlan } from "@/backup/restore";
 import { backUpNow } from "@/components/backup/backUpNow";
 import { CHUNK_ERROR_TEXT, isChunkLoadError, loadChunk } from "@/lib/chunks";
+import { COPY } from "@/lib/platform";
 
 const TABLE_NAMES: Record<TableName, string> = {
   settings: "Preferences", categories: "Time categories", timeSlots: "Hours", habits: "Habits",
@@ -198,7 +199,7 @@ export function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="outline" onClick={() => void backUpFirst()} disabled={backingUp || applying}>
-            Back up this browser first
+            Back up {COPY.here} first
           </Button>
           <Button onClick={() => void apply()} disabled={!plan?.ok || reading || applying}>Apply</Button>
         </DialogFooter>

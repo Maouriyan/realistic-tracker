@@ -7,6 +7,7 @@ import { addDays, toDateStr } from "@/lib/dates";
 import { runWrite } from "@/data/mutate";
 import { updateSettings } from "@/data/repo/setup";
 import { backUpNow } from "@/components/backup/backUpNow";
+import { COPY } from "@/lib/platform";
 
 const DAY_MS = 86_400_000;
 /** With no backup yet, the reminder starts this many days after first use. */
@@ -72,8 +73,8 @@ export function BackupBanner() {
         {atRisk
           ? "This browser may clear its storage. Keep a backup file."
           : settings.lastBackupAt
-            ? "It's been a while since your last backup. Your data lives only in this browser."
-            : "You haven't backed up yet. Your data lives only in this browser."}
+            ? COPY.backupDue
+            : COPY.backupNever}
       </span>
       <Button size="sm" onClick={() => void backUpNow(adapter)}>Back up now</Button>
       <Button size="sm" variant="ghost" onClick={later}>Later</Button>

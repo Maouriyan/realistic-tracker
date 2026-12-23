@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { APP_NAME } from "@/components/layout/nav";
 import { RestoreDialog } from "@/components/backup/RestoreDialog";
+import { COPY } from "@/lib/platform";
 
 const FALLBACK_CURRENCIES = [
   "AED", "AUD", "BRL", "CAD", "CHF", "CNY", "EUR", "GBP", "INR", "JPY", "MXN", "NZD", "SGD", "USD", "ZAR",
@@ -188,14 +189,8 @@ export default function OnboardingPage() {
 
       {step === 2 && (
         <div className="space-y-4">
-          <p className="leading-relaxed">
-            Your data stays in this browser on this device. Nothing is sent anywhere. Back it up now and then from
-            Settings → Data. If you use the downloaded file, keep it in the same folder — some browsers tie your data to
-            where the file lives.
-          </p>
-          <p className="leading-relaxed">
-            The online app and the downloaded file keep separate data. Use a backup to move between them.
-          </p>
+          <p className="leading-relaxed">{COPY.privacy}</p>
+          <p className="leading-relaxed">{COPY.privacyMore}</p>
           <Button variant="outline" onClick={() => setRestoreOpen(true)} disabled={busy}>
             Restore from a backup instead
           </Button>
