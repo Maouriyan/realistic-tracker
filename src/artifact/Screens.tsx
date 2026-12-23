@@ -20,10 +20,19 @@ export function SignedOut({ outsideClaude = false }: { outsideClaude?: boolean }
   ) : (
     <ArtifactScreen title="Open this tracker in Claude while signed in">
       <p>Your data is saved in your own Claude account, so the tracker needs you signed in to open it.</p>
-      <p className="text-muted-foreground">
-        If you are signed in and still see this, the page may be someone else's copy. Make your own copy from the
-        instructions that came with the tracker.
+    </ArtifactScreen>
+  );
+}
+
+/** Someone else's copy: this viewer can't save here, so it says how to get their own. */
+export function NotYours() {
+  return (
+    <ArtifactScreen title="This is someone else's copy of the tracker">
+      <p>
+        Everyone keeps their own copy in their own Claude account, so each person's data stays private. You can't save
+        anything in this one.
       </p>
+      <p>Making your own copy takes a minute: ask whoever shared this page for the Realistic Tracker instructions.</p>
     </ArtifactScreen>
   );
 }

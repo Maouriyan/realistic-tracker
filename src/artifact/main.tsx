@@ -6,7 +6,7 @@ import "@/styles.css";
 import { App } from "@/App";
 import { connectSync } from "@/artifact/syncStore";
 import { artifactSaver, type Downloads } from "@/artifact/saver";
-import { Connecting, SignedOut } from "@/artifact/Screens";
+import { Connecting, NotYours, SignedOut } from "@/artifact/Screens";
 import type { ClaudeDb } from "@/data/claudeDb";
 import { createClaudeDbAdapter } from "@/data/claudeDbAdapter";
 import { setFileSaver } from "@/lib/platform";
@@ -20,6 +20,8 @@ interface ClaudeRuntime {
 }
 interface UserCapability {
   id(): Promise<string | null>;
+  isOwner(): Promise<boolean>;
+  can(name: string): Promise<boolean | null>;
 }
 
 const root = createRoot(document.getElementById("root")!);
@@ -37,8 +39,14 @@ async function start() {
   const [db, user] = (await Promise.all([claude.use("db"), claude.use("user")])) as [ClaudeDb | null, UserCapability | null];
   const uid = user ? await user.id() : null;
   clearTimeout(slow);
-  if (!db || !uid) {
+  if (!db || !user || !uid) {
     show(<SignedOut />);
+    return;
+  }
+  // The owner of the page can always save in their own subtree; a colleague the page lets write
+  // can too. Anyone else (an outside visitor with the link) can only read, so nothing would save.
+  if (!(await user.isOwner()) && (await user.can("data.write")) !== true) {
+    show(<NotYours />);
     return;
   }
   let downloads: Promise<Downloads | null> | null = null;

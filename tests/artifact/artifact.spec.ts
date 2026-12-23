@@ -63,6 +63,12 @@ test("signed out, it explains instead of opening", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Open this tracker in Claude while signed in" })).toBeVisible();
 });
 
+test("someone else's copy says to make your own instead of opening", async ({ page }) => {
+  await page.addInitScript(installFakeClaude, { visitor: true });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "This is someone else's copy of the tracker" })).toBeVisible();
+});
+
 test("outside Claude, it says where to open it", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Open this tracker in Claude" })).toBeVisible();

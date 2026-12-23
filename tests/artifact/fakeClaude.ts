@@ -3,7 +3,7 @@
  * gives db (kept in sessionStorage, so it outlives a reload), user and downloads (which records
  * the saved files). `signedOut` makes every capability resolve null, as for a signed-out visitor.
  */
-export function installFakeClaude(opts: { signedOut?: boolean }) {
+export function installFakeClaude(opts: { signedOut?: boolean; visitor?: boolean }) {
   const KEY = "__fakeClaudeDb";
   const load = (): Map<string, Record<string, unknown>> => new Map(Object.entries(JSON.parse(sessionStorage.getItem(KEY) || "{}")));
   const save = (m: Map<string, Record<string, unknown>>) => sessionStorage.setItem(KEY, JSON.stringify(Object.fromEntries(m)));
@@ -47,7 +47,11 @@ export function installFakeClaude(opts: { signedOut?: boolean }) {
     },
   });
   const db = { doc, collection: (path: string) => ({ ...query(path, [], null, null), path, doc: (id: string) => doc(`${path}/${id}`) }) };
-  const user = { id: async () => "u_fake_viewer", isOwner: async () => true };
+  const user = {
+    id: async () => "u_fake_viewer",
+    isOwner: async () => !opts.visitor,
+    can: async () => (opts.visitor ? null : true),
+  };
   const saved: Array<{ filename: string; size: number; head: string }> = [];
   const downloads = {
     async save({ filename, data }: { filename: string; data: Blob }) {
