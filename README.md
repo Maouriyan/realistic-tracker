@@ -16,6 +16,7 @@ It runs in your browser and keeps everything on your device. There is no account
 - [What you can track](#what-you-can-track)
 - [Your data and privacy](#your-data-and-privacy)
 - [Back up and move devices](#back-up-and-move-devices)
+- [Prefer a spreadsheet? The Excel template](#prefer-a-spreadsheet-the-excel-template)
 - [Make it yours](#make-it-yours)
 - [Questions](#questions)
 - [Host your own copy (optional)](#host-your-own-copy-optional)
@@ -129,6 +130,21 @@ The backup layout is documented in [`docs/backup-format.md`](docs/backup-format.
 
 ---
 
+## Prefer a spreadsheet? The Excel template
+
+If you'd rather keep everything in a spreadsheet, there's a free Excel version of the tracker: **[download `realistic-tracker-template.xlsx`](https://github.com/Maouriyan/realistic-tracker/raw/main/excel/realistic-tracker-template.xlsx)**.
+
+- It has the same sheets as a backup: Hours (one row per day of 2027, one column per half-hour), Habits, Daily (mood, weight, steps), Transactions, Owed to me, Tasks, Journal and Setup.
+- Pick a category from a dropdown in each half-hour, tick your habits, type your mood and add what you spend. A **Dashboard** sheet adds up your hours, sleep, spending against budgets, money owed to you, habit streaks and your mood over the last two weeks.
+- It works in Excel 2016 or newer (Windows and Mac), Google Sheets and LibreOffice. There are no macros.
+- The **Start here** sheet explains everything, including how to add your own categories and change the currency (it starts in USD).
+
+**Google Sheets:** upload the file to Google Drive and open it with Google Sheets, or use **File → Import** in Sheets.
+
+**Move to the app whenever you like:** in the app, go to **Settings → Data → Restore** and choose the file (on first start, **Restore from a backup instead**). Everything you typed comes across. From Google Sheets, first use **File → Download → Microsoft Excel (.xlsx)**. Please don't rename the sheets or the header rows, because that's how the app reads the file.
+
+---
+
 ## Make it yours
 
 Everything in **Settings** can be changed:
@@ -225,6 +241,18 @@ This type-checks, runs the unit tests and writes everything to `dist/`:
 | `dist/_headers` | security headers for Cloudflare Pages |
 
 To try the hosted build locally, run `npm run preview` and open http://localhost:4173/app/.
+
+### Excel template
+
+`excel/build_template.py` builds `excel/realistic-tracker-template.xlsx` with openpyxl. Its data sheets follow `src/backup/layout.ts`, and `tests/unit/excel/template.test.ts` restores the committed file through the app's own code, so rebuild and commit it after changing the layout or the starter set:
+
+```sh
+python3 -m venv excel/.venv
+excel/.venv/bin/pip install -r excel/requirements.txt
+excel/.venv/bin/python excel/build_template.py
+```
+
+`--sample OUT` writes a copy with a few example rows (and Today fixed at 6 Jan 2027) for checking the Dashboard; don't commit it. The data sheets must stay free of formulas, because the app reads cached cell values: formulas belong on Dashboard and the hidden Lists sheet.
 
 ### Screenshots
 
