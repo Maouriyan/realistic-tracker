@@ -1,6 +1,6 @@
 import { validateRow, validateSnapshot, type AdapterOptions, type StorageAdapter } from "./adapter";
 import { createMemoryAdapter } from "./memoryAdapter";
-import { TABLES, emptySnapshot, type Snapshot, type TableName } from "./schema";
+import { TABLES, emptySnapshot, type Row, type Snapshot, type TableName } from "./schema";
 import { dbErrorCode, type ClaudeDb, type DbDocSnapshot, type DbQuery, type DbQuerySnapshot } from "./claudeDb";
 
 /**
@@ -502,7 +502,7 @@ export function createClaudeDbAdapter(db: ClaudeDb, uid: string, options: Claude
     for (const [rid, raw] of next.rows) next.bytes += entrySize(rid, raw);
     if (!isTable(table)) return;
     const dels: string[] = [];
-    const puts: Array<{ id: string }> = [];
+    const puts: Row<TableName>[] = [];
     for (const rid of old?.rows.keys() ?? []) {
       const key = rk(table, rid);
       if (!next.rows.has(rid) && index.get(key) === id) {

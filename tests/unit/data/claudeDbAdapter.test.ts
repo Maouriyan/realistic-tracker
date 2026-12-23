@@ -122,7 +122,7 @@ describe("claude db adapter", () => {
     await expect(hung.adapter.open()).rejects.toBeInstanceOf(DbUnreachableError);
     await expect(hung.adapter.put("moods", mood("2026-01-02"))).rejects.toThrow(/hasn't finished loading/);
 
-    const cached = setup(store, { loadTimeoutMs: 40, sleep: (ms) => wait(Math.min(ms, 5)) });
+    const cached = setup(store, { loadTimeoutMs: 40, sleep: async (ms) => void (await wait(Math.min(ms, 5))) });
     cached.controls.cacheAnswers = 1_000;
     await expect(cached.adapter.open()).rejects.toBeInstanceOf(DbUnreachableError);
     expect(hung.controls.writes.length + cached.controls.writes.length).toBe(0);
