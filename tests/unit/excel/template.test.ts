@@ -12,14 +12,18 @@ import type { Snapshot } from "@/data/schema";
 import { STARTER_SETS, WEIGHT_UNIT } from "@/data/starterSets";
 
 /**
- * The Excel template (excel/realistic-tracker-template.xlsx, built by excel/build_template.py) is
- * meant to import with Settings → Data → Restore. These tests read the committed file through the
- * app's own restore path, so a template that drifts from src/backup/layout.ts fails here.
+ * The Excel template (excel/realistic-tracker-template.xlsx) and the filled-in example
+ * (excel/realistic-tracker-example.xlsx), both built by excel/build_template.py, are meant to import
+ * with Settings → Data → Restore. These tests read the committed files through the app's own restore
+ * path, so a file that drifts from src/backup/layout.ts fails here.
  */
 
 const TEMPLATE = path.resolve(import.meta.dirname, "../../../excel/realistic-tracker-template.xlsx");
-const bytes = () => readFileSync(TEMPLATE);
-const read = (opts: XLSX.ParsingOptions = {}) => XLSX.read(bytes(), { type: "buffer", cellDates: true, ...opts });
+const EXAMPLE = path.resolve(import.meta.dirname, "../../../excel/realistic-tracker-example.xlsx");
+const BOTH = [["template", TEMPLATE], ["example", EXAMPLE]] as const;
+const bytes = (file: string = TEMPLATE) => readFileSync(file);
+const read = (opts: XLSX.ParsingOptions = {}, file: string = TEMPLATE) =>
+  XLSX.read(bytes(file), { type: "buffer", cellDates: true, ...opts });
 const DATA_SHEETS: string[] = SHEETS.map((s) => s.name);
 const PRO = STARTER_SETS.professional;
 const EN_US = guessDefaults("en-US");
@@ -53,16 +57,16 @@ const setupShape = (s: Snapshot) => ({
 });
 const bySort = <T extends { sortOrder: number }>(rows: T[]) => [...rows].sort((x, y) => x.sortOrder - y.sortOrder);
 
-describe("Excel template layout", () => {
-  it("has Start here and Dashboard, then every data sheet in layout order, then the hidden Lists helper", () => {
-    const wb = read({ bookSheets: true });
-    expect(wb.SheetNames).toEqual(["Start here", "Dashboard", ...DATA_SHEETS, "Lists"]);
-    const hidden = read().Workbook?.Sheets?.map((s) => [s.name, s.Hidden ?? 0]);
+describe.each(BOTH)("Excel %s layout", (_, file) => {
+  it("has Start here, Examples and Dashboard, then every data sheet in layout order, then the hidden Lists helper", () => {
+    const wb = read({ bookSheets: true }, file);
+    expect(wb.SheetNames).toEqual(["Start here", "Examples", "Dashboard", ...DATA_SHEETS, "Lists"]);
+    const hidden = read({}, file).Workbook?.Sheets?.map((s) => [s.name, s.Hidden ?? 0]);
     expect(hidden?.filter(([, h]) => h)).toEqual([["Lists", 1]]);
   });
 
   it("uses the exact header row from layout.ts on every data sheet", () => {
-    const wb = read();
+    const wb = read({}, file);
     const weight = (unit: string) => (unit === WEIGHT_UNIT ? EN_US.weightUnit : unit);
     for (const sheet of SHEETS) {
       const expected =
@@ -74,7 +78,7 @@ describe("Excel template layout", () => {
   });
 
   it("keeps every formula off the data sheets", () => {
-    const wb = read({ cellFormula: true, sheetStubs: true });
+    const wb = read({ cellFormula: true, sheetStubs: true }, file);
     for (const name of DATA_SHEETS) {
       const ws = wb.Sheets[name];
       const withFormula = Object.keys(ws).filter((k) => !k.startsWith("!") && (ws[k] as XLSX.CellObject).f);
@@ -85,7 +89,7 @@ describe("Excel template layout", () => {
   });
 
   it("pre-fills one Hours, Habits and Daily row per day of 2027 as real date cells", () => {
-    const wb = read({ cellNF: true });
+    const wb = read({ cellNF: true }, file);
     for (const name of ["Hours", "Habits", "Daily"]) {
       const ws = wb.Sheets[name];
       const days = XLSX.utils.sheet_to_json<{ Date: Date }>(ws, { UTC: true }).map((r) => r.Date.toISOString().slice(0, 10));
@@ -98,6 +102,23 @@ describe("Excel template layout", () => {
 });
 
 describe("Excel template import", () => {
+  it("ignores the Examples sheet, though it holds rows under real header rows", async () => {
+    expect(DATA_SHEETS).not.toContain("Examples");
+    const examples = XLSX.utils.sheet_to_json<unknown[]>(read().Sheets.Examples, { header: 1, blankrows: false });
+    const text = examples.flat().map(String);
+    expect(text[0]).toBe("Examples only. Nothing on this sheet is counted on the Dashboard or brought into the app.");
+    for (const name of ["Hours", "Transactions", "Owed to me", "Owed payments", "Tasks", "Weekly tasks", "Journal"]) {
+      const header = [...SHEETS.find((s) => s.name === name)!.columns];
+      // column B is the note, so the tab's own columns start at index 1 of each row (the sheet's range starts at B)
+      expect(examples.some((row) => header.every((h, i) => row[i + 1] === h)), `${name} header on Examples`).toBe(true);
+    }
+    expect(text).toEqual(expect.arrayContaining(["Food + Family", "Priya", "transfer"]));
+    const { snap } = await restore(fileOf(bytes()));
+    expect([snap.timeSlots, snap.transactions, snap.receivables, snap.receivablePayments, snap.dailyTasks, snap.weeklyTasks, snap.journal]).toEqual([[], [], [], [], [], [], []]);
+    expect(snap.categories.map((c) => c.label)).not.toContain("Gardening");
+    expect(snap.habits.map((h) => h.label)).not.toContain("Stretch");
+  });
+
   it("parses with zero errors and creates nothing it doesn't define", () => {
     const { errors, created, missingSheets } = parseWorkbook(read());
     expect(errors).toEqual([]);
@@ -220,5 +241,49 @@ describe("a filled-in template", () => {
 
     expect(snap.receivables).toEqual([expect.objectContaining({ who: "Sam", kind: "lent", amount: 60, date: "2027-01-03", settledAt: null })]);
     expect(snap.receivablePayments).toEqual([expect.objectContaining({ receivableId: snap.receivables[0].id, amount: 25, date: "2027-01-05" })]);
+  });
+});
+
+describe("the example workbook", () => {
+  it("imports with zero errors and brings across two weeks of made-up data", async () => {
+    const parsed = parseWorkbook(read({}, EXAMPLE));
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.created).toEqual([]);
+    const { snap } = await restore(fileOf(bytes(EXAMPLE)));
+    const days = [...new Set(snap.timeSlots.map((s) => s.date))].sort();
+    expect(days).toHaveLength(14);
+    expect([days[0], days.at(-1)]).toEqual(["2027-01-01", "2027-01-14"]);
+    for (const day of days) {
+      expect(new Set(snap.timeSlots.filter((s) => s.date === day).map((s) => `${s.hour}:${s.half}`)).size, day).toBe(48);
+    }
+    expect(snap.moods).toHaveLength(14);
+    expect(snap.habitLogs.length).toBeGreaterThan(40);
+    const metric = new Map(snap.metrics.map((m) => [m.id, m.label]));
+    expect(snap.metricLogs.filter((l) => metric.get(l.metricId) === "Steps")).toHaveLength(14);
+    expect(snap.metricLogs.filter((l) => metric.get(l.metricId) === "Weight")).toHaveLength(7);
+    expect(snap.transactions).toHaveLength(23);
+    expect(snap.transactions.filter((t) => t.type === "transfer")).toHaveLength(2);
+    expect(snap.transactions.filter((t) => t.reimbursable)).toHaveLength(1);
+    expect(bySort(snap.accounts).map((a) => [a.name, a.balance])).toEqual([["Checking", 2140.55], ["Savings", 5500], ["Cash", 60], ["Visa", 245.3]]);
+    expect(snap.moneyCategories.filter((c) => c.monthlyBudget !== null)).toHaveLength(8);
+    expect(snap.receivables.map((r) => [r.who, r.amount, r.dueDate]).sort()).toEqual([["Priya", 40, null], ["Sam", 60, "2027-01-31"]]);
+    const priya = snap.receivables.find((r) => r.who === "Priya")!;
+    expect(snap.receivablePayments).toEqual([expect.objectContaining({ receivableId: priya.id, amount: 15 })]);
+    expect(snap.taskBlocks).toHaveLength(4);
+    expect(snap.dailyTasks).toHaveLength(6);
+    expect(snap.weeklyTasks).toHaveLength(8);
+    expect(snap.journal).toHaveLength(4);
+  });
+
+  it("pins the Dashboard's Today to 14 Jan 2027 and says it is made-up data", () => {
+    const wb = read({ cellFormula: true }, EXAMPLE);
+    const today = wb.Sheets.Dashboard.C4 as XLSX.CellObject;
+    expect(today.f).toBeUndefined();
+    expect((today.v as Date).toISOString().slice(0, 10)).toBe("2027-01-14");
+    const banner = "This is an example filled with made-up data, to show how it works. To start your own, download the blank template.";
+    expect(wb.Sheets["Start here"].B1?.v).toBe(banner);
+    expect(wb.Sheets.Dashboard.B3?.v).toBe(banner);
+    expect(wb.Sheets.Dashboard.B3?.l?.Target).toBe("https://github.com/Maouriyan/realistic-tracker/raw/main/excel/realistic-tracker-template.xlsx");
+    expect((read({ cellFormula: true, sheetStubs: true }).Sheets.Dashboard.C4 as XLSX.CellObject).f).toBe("TODAY()");
   });
 });
