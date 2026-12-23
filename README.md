@@ -4,6 +4,8 @@
 
 It runs in your browser and keeps everything on your device. There is no account, no sign-up, no subscription and no server.
 
+**Try it now:** https://maouriyan.github.io/realistic-tracker/ (open the app, or download the one-file version)
+
 ![The Realistic Tracker dashboard](docs/screenshots/dashboard.png)
 
 ---
@@ -22,6 +24,10 @@ It runs in your browser and keeps everything on your device. There is no account
 ---
 
 ## Start in one minute
+
+**Quickest:** open **https://maouriyan.github.io/realistic-tracker/app/** and start. On a phone, use your browser's *Add to Home Screen* to install it. Your data still stays on your device.
+
+**Or keep your own copy as one file:**
 
 1. Open the **[latest release](../../releases/latest)** and download **`realistic-tracker.html`**.
 2. Save it somewhere you'll find again, such as Documents or your desktop.
@@ -180,6 +186,7 @@ The release also includes **`realistic-tracker-site.zip`**, a ready-to-upload st
 
 - **Cloudflare Pages** (recommended, because it applies the included security headers): create a project, choose "Upload assets" and drop in the unzipped folder.
 - **Netlify**: drag the unzipped folder onto app.netlify.com/drop.
+- **GitHub Pages**: fork this repository, then turn on Settings → Pages → Source: *GitHub Actions*. The included workflow (`.github/workflows/pages.yml`) builds and publishes it on every push to `main`.
 
 Your copy then has a landing page at `/` and the installable app at `/app/`. It is still fully private, because each visitor's data stays in their own browser.
 

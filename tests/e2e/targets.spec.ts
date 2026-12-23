@@ -138,7 +138,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`file://${path.join(dist, "index.html")}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "/app/");
+    await expect(page.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "app/");
     await expect(page.getByRole("link", { name: "Download the file" })).toHaveAttribute("download", "realistic-tracker.html");
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);

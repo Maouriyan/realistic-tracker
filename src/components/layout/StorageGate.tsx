@@ -7,7 +7,7 @@ import { StoragePersistedContext } from "@/data/persistence";
 
 type State = { kind: "loading" } | { kind: "ready" } | { kind: "refused" } | { kind: "error"; message: string };
 
-const HOSTED_URL = "https://realistic-tracker.pages.dev/app/";
+const HOSTED_URL = __HOSTED_URL__;
 const onHostedSite = () => typeof location !== "undefined" && location.origin === new URL(HOSTED_URL).origin;
 
 /**

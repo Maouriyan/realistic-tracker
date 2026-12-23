@@ -55,10 +55,17 @@ function targetHtml(target: Target): Plugin {
   };
 }
 
+// Where the site is served from. "/" for Cloudflare Pages; "/realistic-tracker/" for GitHub Pages.
+const SITE_BASE = process.env.SITE_BASE ?? "/";
+if (!SITE_BASE.startsWith("/") || !SITE_BASE.endsWith("/")) throw new Error(`SITE_BASE must start and end with "/" (got ${SITE_BASE}).`);
+const APP_BASE = `${SITE_BASE}app/`;
+// The hosted app's full address, which the single file suggests when its browser refuses storage.
+const HOSTED_URL = process.env.SITE_URL ? `${process.env.SITE_URL.replace(/\/$/, "")}/app/` : "https://realistic-tracker.pages.dev/app/";
+
 export default defineConfig(({ mode }) => {
   const target: Target = mode === "hosted" || mode === "single" ? mode : "dev";
   return {
-    base: target === "hosted" ? "/app/" : target === "single" ? "./" : "/",
+    base: target === "hosted" ? APP_BASE : target === "single" ? "./" : "/",
     publicDir: target === "single" ? false : "public",
     plugins: [
       react(),
@@ -75,8 +82,8 @@ export default defineConfig(({ mode }) => {
                 name: "Realistic Tracker",
                 short_name: "Tracker",
                 description: "Track your hours, habits, mood and money. Nothing leaves your device.",
-                start_url: "/app/",
-                scope: "/app/",
+                start_url: APP_BASE,
+                scope: APP_BASE,
                 display: "standalone",
                 theme_color: PRIMARY,
                 background_color: "#f8fafb",
@@ -93,6 +100,7 @@ export default defineConfig(({ mode }) => {
     ],
     define: {
       __APP_VERSION__: JSON.stringify(version),
+      __HOSTED_URL__: JSON.stringify(HOSTED_URL),
       "import.meta.env.VITE_TARGET": JSON.stringify(target),
     },
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
